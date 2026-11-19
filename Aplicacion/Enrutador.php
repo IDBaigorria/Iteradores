@@ -4,7 +4,7 @@
  *
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.84h
+ * @version   1.5piloto.84k
  */
 
 use Iteradores\Nodos\Nodo;
@@ -443,7 +443,18 @@ function _contextos_para_operacion(string $accion, string $nombre_solicitante, a
             return null;
         }
 
-        return ['us_' . $nombre_solicitante];
+        // Fix A.1c (v1.5piloto.84k): agregar `aplicacion` al
+        // contexto para que la pestaña Grafo → Migraciones
+        // funcione en carga parcial. `aplicacion` es un ID
+        // especial (raíz de contexto), y desde él se alcanza
+        // `migraciones`. Sin esto, el admin/soporte en carga
+        // parcial no puede listar ni aplicar migraciones
+        // (_migraciones_contenedor() devuelve null porque
+        // `aplicacion` no está en memoria).
+        //
+        // Costo: 2 nodos extra por request (aplicacion y
+        // migraciones). Despreciable.
+        return ['us_' . $nombre_solicitante, 'aplicacion'];
     }
 
     // Caso 2: GET de impresión. Fase 2 (v1.5piloto.84b):
