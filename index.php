@@ -27,7 +27,7 @@ use Iteradores\Nodos\Nodo;
  * @author Ignacio David Baigorria
  * @package   Iteradores
  * @since     1.0.0
- * @version   1.5piloto.84h
+ * @version   1.5piloto.84j
  */
 
 // --- Utilidades base ----------------------------------
@@ -272,6 +272,70 @@ if (Controlador::existe($nombre_app)) {
 } else {
     // Primera ejecución: no existe el grafo. Se crea vacío.
     guardar_ambos($nombre_app);
+}
+
+// ==== Migración al grafo identidad (A.1, v1.5piloto.84j) ====
+// Crea el grafo AdministradorDeViajes_identidad y migra
+// los perfiles de usuario (app, nivel, nombre_real, email,
+// dueno, duenos). Idempotente. Solo admin/soporte.
+//
+// La versión "de producción" es el comando
+// app:migrar_a_identidad (para la pestaña Grafo); este
+// bloque es el atajo para correrla desde el navegador
+// sin pasar por la UI. Mismo patrón que ?auditar_topologia=1.
+//
+// Uso: index.php?migrar_a_identidad=1&nombre_solicitante=<admin_o_soporte>
+// En local se puede omitir nombre_solicitante.
+if (isset($_GET['migrar_a_identidad'])) {
+    header('Content-Type: text/plain; charset=utf-8');
+
+    $nombre_sol_id = trim((string)($_GET['nombre_solicitante'] ?? ''));
+    if ($nombre_sol_id === '') {
+        if (!Conf::LOCAL) {
+            http_response_code(403);
+            echo "Falta nombre_solicitante.\n";
+            exit;
+        }
+    } else {
+        $nodo_sol_id = Nodo::nodo_por_id('us_' . $nombre_sol_id);
+        if (!$nodo_sol_id) {
+            http_response_code(403);
+            echo "Solicitante '$nombre_sol_id' no encontrado.\n";
+            exit;
+        }
+        $nivel_nodo_id = $nodo_sol_id->adyacente('nivel');
+        $nivel_id = $nivel_nodo_id ? (string)$nivel_nodo_id->dato() : '';
+        if ($nivel_id !== 'admin' && $nivel_id !== 'soporte') {
+            http_response_code(403);
+            echo "Permiso denegado. Nivel '$nivel_id' (se requiere admin o soporte).\n";
+            exit;
+        }
+    }
+
+    $res_id = Controlador::ejecutar_comando('app:migrar_a_identidad');
+    if (!is_array($res_id)) {
+        echo "ERROR: el comando app:migrar_a_identidad no devolvió resultado.\n";
+        exit;
+    }
+    if (empty($res_id['exito'])) {
+        echo "ERROR: " . ($res_id['error'] ?? 'desconocido') . "\n";
+        if (!empty($res_id['detalles']['errores'])) {
+            foreach ($res_id['detalles']['errores'] as $e) echo "  - $e\n";
+        }
+        exit;
+    }
+    $det = $res_id['detalles'] ?? [];
+    echo "Migración al grafo identidad\n";
+    echo "============================\n\n";
+    echo "Creados:      " . ($det['creados'] ?? 0) . "\n";
+    echo "Actualizados: " . ($det['actualizados'] ?? 0) . "\n";
+    echo "Saltados:     " . ($det['saltados'] ?? 0) . "\n";
+    if (!empty($det['errores'])) {
+        echo "\nErrores:\n";
+        foreach ($det['errores'] as $e) echo "  - $e\n";
+    }
+    echo "\nListo.\n";
+    exit;
 }
 
 // ==== Bloque temporal para prueba del depósito de IDs (v1.5i.7a) ====

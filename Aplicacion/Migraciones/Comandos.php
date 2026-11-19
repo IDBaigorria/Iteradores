@@ -12,7 +12,7 @@
  * (autoreferencia) indica que la migración fue aplicada.
  *
  * @since 1.5piloto.76n
- * @version 1.5piloto.79b
+ * @version 1.5piloto.84j
  */
 
 use Iteradores\Nodos\Nodo;
@@ -600,6 +600,28 @@ function registrar_comandos_migraciones(): void {
         }, null);
 
         return ['marcados' => $marcados, 'saltados' => $saltados, 'errores' => $errores];
+    }, null, false);
+
+    // ─── app:migrar_a_identidad ─────────────────────────
+    //
+    // A.1 (v1.5piloto.84j). Crea el grafo
+    // AdministradorDeViajes_identidad con un perfil
+    // liviano por usuario. No toca el grafo app ni
+    // credenciales. Idempotente. Ver plan_actual.md §8.5.
+    //
+    // Delega en aplicar_migracion_identidad (Funciones.php),
+    // que hace la extracción + escritura + restauración del
+    // grafo app. El marcador de "aplicada" lo pone el
+    // contenedor de migraciones como con cualquier otra.
+    Controlador::registrar_comando('app:migrar_a_identidad', function(string $token, array $args) {
+        if (!function_exists('aplicar_migracion_identidad')) {
+            return ['exito' => false, 'error' => 'Helper aplicar_migracion_identidad no disponible.'];
+        }
+        $res = aplicar_migracion_identidad($token);
+        if (empty($res['exito'])) {
+            return $res;
+        }
+        return $res;
     }, null, false);
 }
 

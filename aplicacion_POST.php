@@ -1198,9 +1198,22 @@
  * sigue siendo la referencia para entender el modelo
  * pre-B1.
  *
+ * **A.1 (v1.5piloto.84j): grafo identidad.**
+ * Se agregó un tercer grafo
+ * `AdministradorDeViajes_identidad` como registro
+ * liviano de usuarios, independiente de app y
+ * credenciales. Estructura:
+ * `usuarios → <nombre> → us_<nombre>` con `app`,
+ * `nivel`, `nombre_real`, `email`, `dueno` (terminal)
+ * y `duenos` (soporte). El nodo raíz `usuarios` de
+ * los grafos app y credenciales se elimina en A.5.
+ * Comando `app:migrar_a_identidad`. Ver
+ * `plan_actual.md` §8.5.
+ *
+ * @author Ignacio David Baigorria
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.82d
+ * @version   1.5piloto.84j
  */
 
 // El framework y los módulos de la aplicación ya fueron cargados en index.php.

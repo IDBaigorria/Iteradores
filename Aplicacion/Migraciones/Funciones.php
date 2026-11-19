@@ -6,7 +6,7 @@
  * comando que las invoca). Devuelven estructuras simples.
  *
  * @since 1.5piloto.76n
- * @version 1.5piloto.78o
+ * @version 1.5piloto.84j
  */
 
 use Iteradores\Nodos\Nodo;
@@ -309,5 +309,277 @@ function aplicar_migracion_repuntado_compartido(string $token): array {
         return ['exito' => false, 'detalles' => $res];
     }
     return ['exito' => true, 'detalles' => $res];
+}
+
+// ============================================================
+// GRAFO IDENTIDAD (A.1, v1.5piloto.84j)
+// ============================================================
+
+/**
+ * ¿Está aplicada la migración al grafo identidad?
+ *
+ * Criterio: el grafo identidad existe. Si la app tiene 0
+ * usuarios, trivialmente aplicada. Si la app tiene >0,
+ * exige que el grafo identidad exista.
+ *
+ * Para re-migrar (por ejemplo si la migración falló a
+ * mitad), usar app:migracion_limpiar_marcadores y
+ * volver a correr. La migración es idempotente.
+ *
+ * @param string $token
+ * @return bool
+ */
+function detectar_identidad(string $token): bool {
+    $raiz_app = Nodo::nodo_por_id('usuarios');
+    $total_usuarios = 0;
+    if ($raiz_app) {
+        $total_usuarios = count((array)$raiz_app->adyacentes());
+    }
+    if ($total_usuarios === 0) return true;
+    return Controlador::existe(ConfiguracionApli::NOMBRE_APP_IDENTIDAD);
+}
+
+/**
+ * Aplica la migración al grafo identidad.
+ *
+ * Crea el grafo AdministradorDeViajes_identidad con:
+ *   - Nodo raíz `usuarios` (contenedor).
+ *   - Nodo raíz `indices` (vacío, para A.2).
+ *   - Un perfil `us_<nombre>` por usuario del grafo app.
+ *
+ * Idempotente: si el grafo identidad ya existe, actualiza
+ * los perfiles existentes y crea los que falten. Si el
+ * `app` ya estaba seteado en un perfil, lo respeta.
+ *
+ * Extrae los datos del grafo app (que tiene que estar
+ * cargado en memoria). Si `usuarios` no está disponible
+ * (carga parcial de dueño o terminal), fuerza carga total
+ * antes de leer. Al terminar, restaura el grafo app con
+ * los mismos contextos que tenía.
+ *
+ * @param string $token
+ * @return array{exito: bool, detalles: array, error?: string}
+ */
+function aplicar_migracion_identidad(string $token): array {
+    $nombre_app = ConfiguracionApli::NOMBRE_APP;
+    $nombre_id = ConfiguracionApli::NOMBRE_APP_IDENTIDAD;
+
+    // 1. Garantizar que `usuarios` del app esté cargado.
+    if (!Nodo::nodo_por_id('usuarios')) {
+        $ok_app = Controlador::cargar($nombre_app);
+        if ($ok_app !== true) {
+            return ['exito' => false, 'error' => 'No se pudo cargar el grafo app completo.', 'detalles' => []];
+        }
+    }
+
+    // 2. Extraer perfiles del app cargado.
+    $perfiles = _extraer_perfiles_para_identidad();
+    if ($perfiles === null) {
+        return ['exito' => false, 'error' => 'No se pudo leer el grafo app.', 'detalles' => []];
+    }
+
+    // 3. Guardar contextos del app para restaurar al final.
+    $contextos_previos = Controlador::contextos_cargados();
+
+    // 4. Cargar (o vaciar) el grafo identidad.
+    Controlador::establecer_metodo('SQL64');
+    $existia_id = Controlador::existe($nombre_id);
+    $ok_carga_id = Controlador::cargar($nombre_id);
+    if ($existia_id && $ok_carga_id !== true) {
+        // Restaurar app y abortar.
+        if (!empty($contextos_previos)) {
+            Controlador::cargar_parcial($nombre_app, $contextos_previos);
+        } else {
+            Controlador::cargar($nombre_app);
+        }
+        return ['exito' => false, 'error' => 'No se pudo cargar el grafo identidad existente.', 'detalles' => []];
+    }
+
+    // 5. Asegurar nodos raíz.
+    $raiz_usuarios_id = Nodo::nodo_por_id('usuarios');
+    if (!$raiz_usuarios_id) {
+        $raiz_usuarios_id = Nodo::crear_con_id('usuarios');
+    }
+    if (!Nodo::nodo_por_id('indices')) {
+        Nodo::crear_con_id('indices');
+    }
+
+    // 6. Escribir perfiles.
+    $creados = 0;
+    $actualizados = 0;
+    $saltados = 0;
+    $errores = [];
+
+    foreach ($perfiles as $nombre => $datos) {
+        $nombre = (string)$nombre;
+        if ($nombre === '') { $saltados++; continue; }
+
+        $id_especial = 'us_' . $nombre;
+        $nodo = Nodo::nodo_por_id($id_especial);
+        $es_nuevo = false;
+        if (!$nodo) {
+            $nodo = Nodo::crear_con_dato_e_id($nombre, $id_especial);
+            if (!$nodo) { $errores[] = "No se pudo crear $nombre"; $saltados++; continue; }
+            $es_nuevo = true;
+        }
+
+        // nivel
+        _escribir_campo_identidad($nodo, 'nivel', (string)($datos['nivel'] ?? ''));
+
+        // nombre_real / email (opcionales)
+        if (!empty($datos['nombre_real'])) _escribir_campo_identidad($nodo, 'nombre_real', (string)$datos['nombre_real']);
+        if (!empty($datos['email'])) _escribir_campo_identidad($nodo, 'email', (string)$datos['email']);
+
+        // dueno (solo terminal)
+        if (!empty($datos['dueno'])) _escribir_campo_identidad($nodo, 'dueno', (string)$datos['dueno']);
+
+        // duenos (contenedor, solo soporte)
+        if (!empty($datos['duenos']) && is_array($datos['duenos'])) {
+            $cont_duenos = $nodo->adyacente('duenos');
+            if (!$cont_duenos) {
+                $cont_duenos = Nodo::crear_con_dato('');
+                $nodo->_adyacente_en($cont_duenos, 'duenos');
+            }
+            foreach ($datos['duenos'] as $d) {
+                $d = (string)$d;
+                if ($d === '') continue;
+                if (!$cont_duenos->adyacente($d)) {
+                    $cont_duenos->_adyacente_en(Nodo::crear_con_dato($d), $d);
+                }
+            }
+        }
+
+        // app: respetar el que ya tenía, si no, default
+        $nodo_app_actual = $nodo->adyacente('app');
+        if (!$nodo_app_actual) {
+            $app_default = ($nombre === ConfiguracionApli::NOMBRE_ADMIN) ? 'global' : 'viajes';
+            $nodo->_adyacente_en(Nodo::crear_con_dato($app_default), 'app');
+        }
+
+        // Enlace desde la raíz `usuarios` de identidad.
+        if ($raiz_usuarios_id && !$raiz_usuarios_id->adyacente($nombre)) {
+            $raiz_usuarios_id->_adyacente_en($nodo, $nombre);
+        }
+
+        if ($es_nuevo) $creados++; else $actualizados++;
+    }
+
+    // 7. Guardar identidad.
+    $ok_guardar = Controlador::guardar($nombre_id);
+
+    // 8. Restaurar app.
+    if (!empty($contextos_previos)) {
+        Controlador::cargar_parcial($nombre_app, $contextos_previos);
+    } else {
+        Controlador::cargar($nombre_app);
+    }
+
+    if (!$ok_guardar) {
+        return [
+            'exito' => false,
+            'error' => 'No se pudo guardar el grafo identidad. Revisá el log de persistencia.',
+            'detalles' => ['creados' => $creados, 'actualizados' => $actualizados, 'saltados' => $saltados, 'errores' => $errores],
+        ];
+    }
+
+    return [
+        'exito' => true,
+        'detalles' => [
+            'creados' => $creados,
+            'actualizados' => $actualizados,
+            'saltados' => $saltados,
+            'errores' => $errores,
+        ],
+    ];
+}
+
+/**
+ * Extrae los perfiles para el grafo identidad desde el
+ * grafo app cargado en memoria. Devuelve un array
+ * nombre_usuario => [nivel, nombre_real, email, dueno, duenos].
+ *
+ * No incluye `app` (eso lo decide aplicar_migracion_identidad,
+ * respetando el que ya estuviera seteado).
+ *
+ * @return array|null Null si no hay raíz `usuarios` en memoria.
+ */
+function _extraer_perfiles_para_identidad(): ?array {
+    $raiz = Nodo::nodo_por_id('usuarios');
+    if (!$raiz) return null;
+
+    $perfiles = [];
+    foreach ((array)$raiz->adyacentes() as $nombre => $nodo_usuario) {
+        $nombre = (string)$nombre;
+        if ($nombre === '') continue;
+
+        // nivel: buscar en raíz o en publico
+        $nivel_nodo = $nodo_usuario->adyacente('nivel');
+        if (!$nivel_nodo) {
+            $publico = $nodo_usuario->adyacente('publico');
+            if ($publico) $nivel_nodo = $publico->adyacente('nivel');
+        }
+        $nivel = $nivel_nodo ? (string)$nivel_nodo->dato() : '';
+
+        // nombre_real
+        $nr_nodo = $nodo_usuario->adyacente('nombre_real');
+        if (!$nr_nodo) {
+            $publico = $nodo_usuario->adyacente('publico');
+            if ($publico) $nr_nodo = $publico->adyacente('nombre_real');
+        }
+        $nombre_real = $nr_nodo ? (string)$nr_nodo->dato() : '';
+
+        // email
+        $em_nodo = $nodo_usuario->adyacente('email');
+        if (!$em_nodo) {
+            $publico = $nodo_usuario->adyacente('publico');
+            if ($publico) $em_nodo = $publico->adyacente('email');
+        }
+        $email = $em_nodo ? (string)$em_nodo->dato() : '';
+
+        // dueno (solo terminal)
+        $dueno = '';
+        if ($nivel === 'terminal') {
+            $d_nodo = $nodo_usuario->adyacente('dueno');
+            if ($d_nodo) $dueno = (string)$d_nodo->dato();
+        }
+
+        // duenos (solo soporte)
+        $duenos = [];
+        if ($nivel === 'soporte') {
+            $ds_nodo = $nodo_usuario->adyacente('duenos');
+            if ($ds_nodo) {
+                foreach ((array)$ds_nodo->adyacentes() as $n => $_) {
+                    $duenos[] = (string)$n;
+                }
+            }
+        }
+
+        $perfiles[$nombre] = [
+            'nivel' => $nivel,
+            'nombre_real' => $nombre_real,
+            'email' => $email,
+            'dueno' => $dueno,
+            'duenos' => $duenos,
+        ];
+    }
+    return $perfiles;
+}
+
+/**
+ * Escribe un campo string en un nodo perfil. Si ya existe,
+ * actualiza el dato; si no, crea el nodo hijo.
+ *
+ * @param Nodo   $nodo
+ * @param string $campo
+ * @param string $valor
+ * @return void
+ */
+function _escribir_campo_identidad(Nodo $nodo, string $campo, string $valor): void {
+    $actual = $nodo->adyacente($campo);
+    if ($actual) {
+        $actual->_dato($valor);
+    } else {
+        $nodo->_adyacente_en(Nodo::crear_con_dato($valor), $campo);
+    }
 }
 ?>

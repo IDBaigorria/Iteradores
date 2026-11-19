@@ -53,6 +53,12 @@ function migraciones_registradas(): array {
             'detectar' => 'detectar_repuntado_compartido',
             'aplicar' => 'aplicar_migracion_repuntado_compartido',
         ],
+        'identidad' => [
+            'nombre' => 'Grafo identidad',
+            'descripcion' => 'Crea el grafo AdministradorDeViajes_identidad con el nodo raíz usuarios, el nodo indices vacío, y un perfil liviano us_<nombre> por usuario (app, nivel, nombre_real, email, dueno, duenos). Idempotente.',
+            'detectar' => 'detectar_identidad',
+            'aplicar' => 'aplicar_migracion_identidad',
+        ],
     ];
 }
 ?>

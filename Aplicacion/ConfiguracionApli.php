@@ -12,7 +12,7 @@
  * vía `Entorno::es_pruebas()`.
  *
  * @author Ignacio David Baigorria
- * @version 1.5piloto.83q
+ * @version 1.5piloto.84j
  * @since   1.5piloto.76e
  */
 
@@ -46,7 +46,7 @@ class ConfiguracionApli extends Conf {
      *
      * @var string
      */
-    public const VERSION_APP = "1.5piloto.83q";
+    public const VERSION_APP = "1.5piloto.84j";
 
     /**
      * Autor de la aplicación piloto.
@@ -69,6 +69,29 @@ class ConfiguracionApli extends Conf {
      * @since 1.5piloto.69
      */
     public const NOMBRE_APP_CREDENCIALES = self::NOMBRE_APP . "_credenciales";
+
+    /**
+     * Nombre del grafo de identidad.
+     *
+     * Registro liviano de usuarios, independiente del grafo
+     * de la aplicación y del de credenciales. Contiene, por
+     * cada usuario, solo: `app`, `nivel`, `nombre_real`,
+     * `email`, `dueno` (terminal) y `duenos` (soporte).
+     *
+     * Su función es reemplazar al nodo raíz `usuarios` de
+     * los grafos app y credenciales para eliminar la carga
+     * total encubierta del admin (ver A.5). El `app` de
+     * cada perfil se usa como parámetro de ruteo para
+     * decidir qué grafo de aplicación cargar en cada
+     * request (ver A.3).
+     *
+     * El punto de unión con los otros grafos es el
+     * `nombre_usuario` (clave del enlace en `usuarios`).
+     *
+     * @var string
+     * @since 1.5piloto.84j (A.1)
+     */
+    public const NOMBRE_APP_IDENTIDAD = self::NOMBRE_APP . "_identidad";
 
     // --- Rate limiting de autenticación ---
 
