@@ -10,7 +10,7 @@
  *
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.84a
+ * @version   1.5piloto.84m
  */
 
 use Iteradores\Configuracion\Conf;
@@ -29,19 +29,45 @@ include_once("./Controlador/Controlador.php");
  * @return array|null Datos del usuario autenticado o null.
  */
 function autenticar_por_codigo(string $codigo): ?array {
-    $nombre_usuario = null;
     $ip_cliente = _ip_cliente();
 
-    en_grafo_credenciales(function() use ($codigo, $ip_cliente, &$nombre_usuario) {
+    // Fase A.2 (v1.5piloto.84l): intentar lookup O(1) por HMAC
+    // en el grafo identidad antes de recorrer credenciales.
+    $nombre_candidato = _lookup_hmac_identidad($codigo);
+    $via_hmac = ($nombre_candidato !== null);
+
+    $nombre_usuario = null;
+
+    en_grafo_credenciales(function() use ($codigo, $ip_cliente, $nombre_candidato, &$nombre_usuario, &$via_hmac) {
         $raiz_usuarios = Nodo::nodo_por_id('usuarios');
         if (!$raiz_usuarios) {
             _verificacion_dummy($codigo);
             return;
         }
 
+        // 1. Probar el candidato del HMAC primero.
+        if ($nombre_candidato !== null) {
+            $nodo_usuario = $raiz_usuarios->adyacente($nombre_candidato);
+            if ($nodo_usuario) {
+                $nodo_hash = $nodo_usuario->adyacente('codigo_hash');
+                if ($nodo_hash && password_verify($codigo, $nodo_hash->dato())) {
+                    if (_esta_bloqueado($nodo_usuario)) {
+                        _verificacion_dummy($codigo);
+                        return;
+                    }
+                    _registrar_login_exitoso($nodo_usuario, $ip_cliente, 'codigo_hash', $codigo);
+                    $nombre_usuario = $nombre_candidato;
+                    log_persistencia_establecer_usuario($nombre_candidato);
+                    return;
+                }
+            }
+            // HMAC stale (hash cambió o nodo no existe): caer al O(N).
+            $via_hmac = false;
+        }
+
+        // 2. Fallback O(N): recorrer todos los usuarios.
         $encontrado = null;
         $encontrado_nodo = null;
-
         foreach ($raiz_usuarios->adyacentes() as $nombre => $nodo_usuario) {
             $nodo_hash = $nodo_usuario->adyacente('codigo_hash');
             if ($nodo_hash && password_verify($codigo, $nodo_hash->dato())) {
@@ -51,28 +77,28 @@ function autenticar_por_codigo(string $codigo): ?array {
             }
         }
 
-        // Si no hay match en ningún usuario, dummy verify y fin.
         if ($encontrado === null) {
             _verificacion_dummy($codigo);
             return;
         }
 
-        // ¿Está bloqueado el usuario?
         if (_esta_bloqueado($encontrado_nodo)) {
             _verificacion_dummy($codigo);
             return;
         }
 
-        // Login exitoso: resetear intentos, registrar acceso, rehash.
         _registrar_login_exitoso($encontrado_nodo, $ip_cliente, 'codigo_hash', $codigo);
         $nombre_usuario = $encontrado;
-        // Fix 1.5piloto.83m: setear el usuario en el log dentro del
-        // callback, para que el guardar_ambos(credenciales) del
-        // finally ya tenga el tag [user=X].
         log_persistencia_establecer_usuario((string)$encontrado);
-    }, false);  // Fix 1.5piloto.83o: no guardar la app (solo credenciales).
+    }, false);
 
     if ($nombre_usuario === null) return null;
+
+    // Fase A.2: si el login fue por O(N), indexar el HMAC para
+    // el próximo login. Si fue por HMAC, ya estaba indexado.
+    if (!$via_hmac) {
+        _guardar_hmac_en_identidad($nombre_usuario, $codigo);
+    }
 
     return _construir_respuesta_login($nombre_usuario);
 }
@@ -351,4 +377,126 @@ function _construir_respuesta_login(string $nombre_usuario): ?array {
     guardar_sesion_php($usuario);
 
     return $usuario;
+}
+
+// ============================================================
+// Fase A.2 (v1.5piloto.84l): índice HMAC del login por código.
+// ============================================================
+
+/**
+ * Calcula el HMAC-SHA256 del código con el secret del servidor.
+ *
+ * Si el secret no está definido o es vacío, devuelve '' para
+ * deshabilitar el índice HMAC (fallback O(N) siempre).
+ *
+ * @param string $codigo
+ * @return string Hex de 64 chars, o '' si no aplica.
+ */
+function _calcular_hmac(string $codigo): string {
+    if ($codigo === '') return '';
+    try {
+        $secret = ConfiguracionApli::SECRET_HMAC;
+    } catch (\Throwable $e) {
+        return '';
+    }
+    if ($secret === '') return '';
+    return hash_hmac('sha256', $codigo, $secret);
+}
+
+/**
+ * Lookup O(1): carga identidad (parcial, solo `indices`) y
+ * devuelve el nombre del usuario cuyo HMAC coincide con el
+ * código, o null si no está indexado.
+ *
+ * Al volver, la superestructura está en estado identidad.
+ * El llamador es responsable de recargar app si lo necesita.
+ *
+ * @param string $codigo
+ * @return string|null
+ */
+function _lookup_hmac_identidad(string $codigo): ?string {
+    $hmac = _calcular_hmac($codigo);
+    if ($hmac === '') return null;
+
+    $resultado = null;
+
+    $ok = Controlador::cargar_parcial(
+        ConfiguracionApli::NOMBRE_APP_IDENTIDAD,
+        ['indices']
+    );
+    if ($ok === true) {
+        $indices = Nodo::nodo_por_id('indices');
+        if ($indices) {
+            $codigos_hmac = $indices->adyacente('codigos_hmac');
+            if ($codigos_hmac) {
+                $nodo_usuario = $codigos_hmac->adyacente($hmac);
+                if ($nodo_usuario) {
+                    $resultado = (string)$nodo_usuario->dato();
+                }
+            }
+        }
+    }
+
+    // Fase A.2-fix (v1.5piloto.84m): recargar app antes de
+    // retornar. El llamador (autenticar_por_codigo) entra
+    // a en_grafo_credenciales, que asume app cargada y,
+    // con $guardar_app_antes=false, no la recarga antes.
+    // Si dejamos el estado en identidad parcial, el finally
+    // de en_grafo_credenciales no puede recargar app y tira
+    // RuntimeException (bug de A.2).
+    Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+
+    return $resultado;
+}
+
+/**
+ * Guarda el HMAC del usuario en el grafo identidad.
+ *
+ * Carga identidad completa (es chica), escribe
+ * `indices/codigos_hmac/<hmac> → us_<nombre>` y guarda.
+ * Al volver, deja la superestructura en estado app (el
+ * llamador espera eso para _construir_respuesta_login).
+ *
+ * @param string $nombre
+ * @param string $codigo
+ * @return bool True si guardó.
+ */
+function _guardar_hmac_en_identidad(string $nombre, string $codigo): bool {
+    $hmac = _calcular_hmac($codigo);
+    if ($hmac === '') return false;
+
+    $ok = Controlador::cargar(ConfiguracionApli::NOMBRE_APP_IDENTIDAD);
+    if ($ok !== true) {
+        Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+        return false;
+    }
+
+    $indices = Nodo::nodo_por_id('indices');
+    if (!$indices) {
+        $indices = Nodo::crear_con_id('indices');
+        if (!$indices) {
+            Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+            return false;
+        }
+    }
+
+    $codigos_hmac = $indices->adyacente('codigos_hmac');
+    if (!$codigos_hmac) {
+        $codigos_hmac = Nodo::crear_con_dato('');
+        $indices->_adyacente_en($codigos_hmac, 'codigos_hmac');
+    }
+
+    $nodo_usuario = Nodo::nodo_por_id('us_' . $nombre);
+    if (!$nodo_usuario) {
+        Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+        return false;
+    }
+
+    if (!$codigos_hmac->adyacente($hmac)) {
+        $codigos_hmac->_adyacente_en($nodo_usuario, $hmac);
+    }
+
+    $saved = Controlador::guardar(ConfiguracionApli::NOMBRE_APP_IDENTIDAD);
+    Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+    return $saved;
 }

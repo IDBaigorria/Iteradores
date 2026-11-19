@@ -12,7 +12,7 @@
  * (autoreferencia) indica que la migración fue aplicada.
  *
  * @since 1.5piloto.76n
- * @version 1.5piloto.84j
+ * @version 1.5piloto.84l
  */
 
 use Iteradores\Nodos\Nodo;
@@ -622,6 +622,67 @@ function registrar_comandos_migraciones(): void {
             return $res;
         }
         return $res;
+    }, null, false);
+
+    // ─── app:estado_indice_hmac ─────────────────────────
+    //
+    // A.2 (v1.5piloto.84l). Reporta el estado del índice
+    // HMAC del login por código. NO migra (no se puede:
+    // solo tenemos los hashes bcrypt, no los códigos en
+    // texto plano). El índice se puebla con el uso: al
+    // crear/editar el código o al primer login exitoso
+    // (auto-poblado en autenticar_por_codigo).
+    Controlador::registrar_comando('app:estado_indice_hmac', function(string $token, array $args) {
+        $nombre_id = ConfiguracionApli::NOMBRE_APP_IDENTIDAD;
+        if (!Controlador::existe($nombre_id)) {
+            return ['exito' => false, 'error' => 'El grafo identidad no existe. Correr app:migrar_a_identidad primero.'];
+        }
+        $ok = Controlador::cargar($nombre_id);
+        if ($ok !== true) {
+            return ['exito' => false, 'error' => 'No se pudo cargar el grafo identidad.'];
+        }
+
+        $usuarios_con_hmac = [];
+        $total_hmacs = 0;
+        $indices = Nodo::nodo_por_id('indices');
+        if ($indices) {
+            $cont = $indices->adyacente('codigos_hmac');
+            if ($cont) {
+                foreach ($cont->adyacentes() as $_hmac => $nodo_u) {
+                    $usuarios_con_hmac[(string)$nodo_u->dato()] = true;
+                    $total_hmacs++;
+                }
+            }
+        }
+
+        $total_usuarios = 0;
+        $indexados = 0;
+        $pendientes = [];
+        $raiz = Nodo::nodo_por_id('usuarios');
+        if ($raiz) {
+            foreach ($raiz->adyacentes() as $nombre => $nodo_u) {
+                $nombre = (string)$nombre;
+                $total_usuarios++;
+                if (isset($usuarios_con_hmac[$nombre])) {
+                    $indexados++;
+                } else {
+                    $pendientes[] = $nombre;
+                }
+            }
+        }
+
+        // Restaurar app.
+        Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+
+        return [
+            'exito' => true,
+            'total_usuarios' => $total_usuarios,
+            'indexados' => $indexados,
+            'pendientes' => count($pendientes),
+            'pendientes_lista' => $pendientes,
+            'total_hmacs' => $total_hmacs,
+            'nota' => 'Los pendientes se indexan al primer login exitoso con código o al cambiar el código desde el panel admin. No hay migración retroactiva.',
+        ];
     }, null, false);
 }
 

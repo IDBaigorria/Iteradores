@@ -1,47 +1,79 @@
 <?php
 /**
- * Aplicador — A.1c: agregar `aplicacion` al contexto de carga parcial.
+ * Aplicador — A.2-fix: _lookup_hmac_identidad recarga app.
  *
  * Uso (raíz del proyecto): php aplicar_cambios.php
  */
 
 $modo_estricto = true;
 $raiz_proyecto = __DIR__;
-$version_nueva = '1.5piloto.84k';
+$version_nueva = '1.5piloto.84m';
 $htmls_a_bumpear = [];
 
 $cambios = [
 
     [
         'tipo' => 'reemplazar',
-        'archivo' => 'Aplicacion/Enrutador.php',
-        'descripcion' => 'Enrutador: agregar aplicacion al contexto de carga parcial',
+        'archivo' => 'Aplicacion/Autenticacion/Autenticacion.php',
+        'descripcion' => 'A.2-fix: _lookup_hmac_identidad recarga app antes de retornar',
         'buscar' => [
-            '        if (in_array($accion, $acciones_carga_total, true)) {',
-            '            return null;',
-            '        }',
+            'function _lookup_hmac_identidad(string $codigo): ?string {',
+            '    $hmac = _calcular_hmac($codigo);',
+            '    if ($hmac === \'\') return null;',
             '',
-            '        return [\'us_\' . $nombre_solicitante];',
-            '    }',
+            '    $ok = Controlador::cargar_parcial(',
+            '        ConfiguracionApli::NOMBRE_APP_IDENTIDAD,',
+            '        [\'indices\']',
+            '    );',
+            '    if ($ok !== true) return null;',
+            '',
+            '    $indices = Nodo::nodo_por_id(\'indices\');',
+            '    if (!$indices) return null;',
+            '',
+            '    $codigos_hmac = $indices->adyacente(\'codigos_hmac\');',
+            '    if (!$codigos_hmac) return null;',
+            '',
+            '    $nodo_usuario = $codigos_hmac->adyacente($hmac);',
+            '    if (!$nodo_usuario) return null;',
+            '',
+            '    return (string)$nodo_usuario->dato();',
+            '}',
         ],
         'reemplazar' => [
-            '        if (in_array($accion, $acciones_carga_total, true)) {',
-            '            return null;',
-            '        }',
+            'function _lookup_hmac_identidad(string $codigo): ?string {',
+            '    $hmac = _calcular_hmac($codigo);',
+            '    if ($hmac === \'\') return null;',
             '',
-            '        // Fix A.1c (v1.5piloto.84k): agregar `aplicacion` al',
-            '        // contexto para que la pestaña Grafo → Migraciones',
-            '        // funcione en carga parcial. `aplicacion` es un ID',
-            '        // especial (raíz de contexto), y desde él se alcanza',
-            '        // `migraciones`. Sin esto, el admin/soporte en carga',
-            '        // parcial no puede listar ni aplicar migraciones',
-            '        // (_migraciones_contenedor() devuelve null porque',
-            '        // `aplicacion` no está en memoria).',
-            '        //',
-            '        // Costo: 2 nodos extra por request (aplicacion y',
-            '        // migraciones). Despreciable.',
-            '        return [\'us_\' . $nombre_solicitante, \'aplicacion\'];',
+            '    $resultado = null;',
+            '',
+            '    $ok = Controlador::cargar_parcial(',
+            '        ConfiguracionApli::NOMBRE_APP_IDENTIDAD,',
+            '        [\'indices\']',
+            '    );',
+            '    if ($ok === true) {',
+            '        $indices = Nodo::nodo_por_id(\'indices\');',
+            '        if ($indices) {',
+            '            $codigos_hmac = $indices->adyacente(\'codigos_hmac\');',
+            '            if ($codigos_hmac) {',
+            '                $nodo_usuario = $codigos_hmac->adyacente($hmac);',
+            '                if ($nodo_usuario) {',
+            '                    $resultado = (string)$nodo_usuario->dato();',
+            '                }',
+            '            }',
+            '        }',
             '    }',
+            '',
+            '    // Fase A.2-fix (v1.5piloto.84m): recargar app antes de',
+            '    // retornar. El llamador (autenticar_por_codigo) entra',
+            '    // a en_grafo_credenciales, que asume app cargada y,',
+            '    // con $guardar_app_antes=false, no la recarga antes.',
+            '    // Si dejamos el estado en identidad parcial, el finally',
+            '    // de en_grafo_credenciales no puede recargar app y tira',
+            '    // RuntimeException (bug de A.2).',
+            '    Controlador::cargar(ConfiguracionApli::NOMBRE_APP);',
+            '',
+            '    return $resultado;',
+            '}',
         ],
     ],
 

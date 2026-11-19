@@ -1211,9 +1211,17 @@
  * `plan_actual.md` §8.5.
  *
  * @author Ignacio David Baigorria
+ * **A.2 (v1.5piloto.84l): HMAC índice O(1).**
+ * El login por código se resuelve en O(1) con un índice
+ * HMAC en identidad (`indices/codigos_hmac`). El índice
+ * se puebla al primer login exitoso de cada usuario
+ * (auto-poblado) o al cambiar el código desde el panel
+ * admin. Fallback O(N) para usuarios no indexados
+ * todavía. Ver `plan_actual.md` §8.5.
+ *
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.84j
+ * @version   1.5piloto.84l
  */
 
 // El framework y los módulos de la aplicación ya fueron cargados en index.php.

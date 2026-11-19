@@ -14,7 +14,7 @@ namespace Iteradores\Configuracion;
  *
  * @package   Iteradores
  * @since     1.5piloto.72
- * @version   1.5piloto.72
+ * @version   1.5piloto.84l
  */
 class ConfServidor {
 
@@ -50,4 +50,19 @@ class ConfServidor {
 
     // --- Credenciales del admin principal ---
     public const CODIGO_ADMIN = 'IDB';
+
+    // --- Secret HMAC para el índice O(1) del login por código ---
+    //
+    // Fase A.2 (v1.5piloto.84l). Usado para indexar
+    // `HMAC(SECRET, codigo) → usuario` en el grafo identidad
+    // y resolver el login por código en O(1).
+    //
+    // **IMPORTANTE:** cambiar este valor en producción.
+    // Si se cambia, los índices existentes quedan stale y se
+    // reconstruyen al próximo login de cada usuario (auto-
+    // poblado). No hay migración retroactiva porque no se
+    // guardan los códigos en texto plano.
+    //
+    // Mínimo 32 bytes de entropía (64 hex chars).
+    public const SECRET_HMAC = 'd7fd6faba250be0a3976671c6aa7690c8670081316256b53f09eeef7aafa8c29';
 }

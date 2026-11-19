@@ -27,7 +27,7 @@ use Iteradores\Nodos\Nodo;
  * @author Ignacio David Baigorria
  * @package   Iteradores
  * @since     1.0.0
- * @version   1.5piloto.84j
+ * @version   1.5piloto.84l
  */
 
 // --- Utilidades base ----------------------------------
@@ -252,26 +252,40 @@ if ($accion_pre_ctx !== '' && !$es_publica_ctx && $sesion_pre_ctx !== null) {
 } else {
     $nombre_sol_ctx = $_POST['nombre_solicitante'] ?? '';
 }
-$contextos_carga = _contextos_para_operacion(
-    $accion_pre_ctx,
-    $nombre_sol_ctx,
-    $_GET
-);
-$modo_parcial = ($contextos_carga !== null);
-if (Controlador::existe($nombre_app)) {
-    $ok_carga = $modo_parcial
-        ? Controlador::cargar_parcial($nombre_app, $contextos_carga)
-        : Controlador::cargar($nombre_app);
-    if (!$ok_carga) {
-        // Existe en SQL64 pero no se pudo cargar. No caemos al else:
-        // guardar vacío pisaría el grafo. Morimos con mensaje claro.
-        Controlador::_error("index.php: no se pudo cargar el grafo \"$nombre_app\".");
-        http_response_code(500);
-        die('Error fatal: no se pudo cargar el grafo principal. Revise los logs.');
-    }
+// Fase A.2 (v1.5piloto.84l): no cargar app para acciones públicas
+// (login, validar sesión, verificar admin, entorno/info). El grafo
+// se carga on-demand en la acción que lo necesite, ahorrando una
+// carga por login. Solo se carga si es la primera ejecución (app
+// no existe todavía), para que el bootstrap de admin y de
+// `aplicacion`/`migraciones` corra.
+$app_existe = Controlador::existe($nombre_app);
+$saltar_carga_app = $es_publica_ctx && $app_existe;
+
+if ($saltar_carga_app) {
+    $contextos_carga = null;
+    $modo_parcial = false;
 } else {
-    // Primera ejecución: no existe el grafo. Se crea vacío.
-    guardar_ambos($nombre_app);
+    $contextos_carga = _contextos_para_operacion(
+        $accion_pre_ctx,
+        $nombre_sol_ctx,
+        $_GET
+    );
+    $modo_parcial = ($contextos_carga !== null);
+    if ($app_existe) {
+        $ok_carga = $modo_parcial
+            ? Controlador::cargar_parcial($nombre_app, $contextos_carga)
+            : Controlador::cargar($nombre_app);
+        if (!$ok_carga) {
+            // Existe en SQL64 pero no se pudo cargar. No caemos al else:
+            // guardar vacío pisaría el grafo. Morimos con mensaje claro.
+            Controlador::_error("index.php: no se pudo cargar el grafo \"$nombre_app\".");
+            http_response_code(500);
+            die('Error fatal: no se pudo cargar el grafo principal. Revise los logs.');
+        }
+    } else {
+        // Primera ejecución: no existe el grafo. Se crea vacío.
+        guardar_ambos($nombre_app);
+    }
 }
 
 // ==== Migración al grafo identidad (A.1, v1.5piloto.84j) ====
@@ -388,7 +402,7 @@ if (isset($_GET['probar_contextos'])) {
 // migraciones aplicadas. Solo en carga total: con carga
 // parcial no se puede navegar la raíz `usuarios` ni crear
 // nodos nuevos que no pertenezcan al contexto.
-if (!$modo_parcial) {
+if (!$saltar_carga_app && !$modo_parcial) {
     // Fix 1.5piloto.83k: guardar solo si se creó `aplicacion`
     // o `migraciones` en este request. Antes se guardaba en
     // cada GET si faltaba `migraciones`. Como el guardado
@@ -762,7 +776,7 @@ if (isset($_GET['migrar_topologia'])) {
 // Fase B3.1: el chequeo del admin se hace por ID especial.
 // Solo en carga total: el bootstrap del admin necesita la
 // raíz `usuarios` completa, que en carga parcial no está.
-if (!$modo_parcial) {
+if (!$saltar_carga_app && !$modo_parcial) {
     $raiz_usuarios = Nodo::nodo_por_id('usuarios');
     $nodo_admin_existente = Nodo::nodo_por_id('us_' . ConfiguracionApli::NOMBRE_ADMIN);
     if (!$nodo_admin_existente) {
