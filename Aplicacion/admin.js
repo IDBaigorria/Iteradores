@@ -1,7 +1,7 @@
 /***
  * Funciones de administración de usuarios.
  * @since 1.5piloto.15
- * @version 1.5piloto.73j
+ * @version 1.5piloto.84p
  */
 
 async function cargar_datos_admin() {
@@ -287,10 +287,7 @@ function _renderizar_tabla_usuarios(usuarios) {
             <td>${usuario.email || "—"}</td>
             <td>${usuario.nivel}</td>
             <td>${usuario.codigo_asignado ? "•••••" : "—"}</td>
-            <td>${usuario.efectivo || "0"}</td>
-            <td>${usuario.bancarizado || "0"}</td>
-            <td>${usuario.banco.nombre || "—"}</td>
-            <td>${usuario.banco.cuenta || "—"}</td>
+            <td>${usuario.app || "—"}</td>
             <td>${nombre_dueno_mostrar}</td>
             <td>
                 <button class="btn_editar_usuario" data-usuario="${usuario.nombre_usuario}">✏️</button>

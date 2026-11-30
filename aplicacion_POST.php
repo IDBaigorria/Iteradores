@@ -1228,9 +1228,18 @@
  * poblado), así no recarga identidad ni app. Ver
  * `plan_actual.md` §8.5.
  *
+ * **A.3a (v1.5piloto.84p): columna App en el panel admin.**
+ * La tabla de usuarios del panel admin reemplaza las columnas
+ * de saldos (efectivo, bancarizado, banco, cuenta) por una
+ * columna App. El backend la obtiene del grafo identidad con
+ * `listar_usuarios(true)` / `listar_usuarios_de_soporte(...,
+ * true)`: 1 carga de identidad + 1 recarga de app, solo
+ * cuando el panel admin lo pide. La tabla de terminales del
+ * dueño NO cambia (ahí los saldos sí tienen sentido).
+ *
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.84n
+ * @version   1.5piloto.84p
  */
 
 // El framework y los módulos de la aplicación ya fueron cargados en index.php.

@@ -4,7 +4,7 @@
  *
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.83o
+ * @version   1.5piloto.84p
  */
 
 use Iteradores\Nodos\Nodo;
@@ -46,7 +46,8 @@ function buscar_usuario_por_codigo(string $codigo): ?array {
  *
  * @return array Lista de usuarios.
  */
-function listar_usuarios(): array {
+function listar_usuarios(bool $incluir_app = false): array {
+    $mapa_app = $incluir_app ? _extraer_mapa_apps_de_usuarios_identidad() : [];
     $raiz = Nodo::nodo_por_id('usuarios');
     if (!$raiz) return [];
 
@@ -127,6 +128,10 @@ function listar_usuarios(): array {
             $usuario['duenos'] = $duenos;
         }
 
+        // A.3a: columna app en el panel admin.
+        if ($incluir_app) {
+            $usuario['app'] = $mapa_app[(string)$nombre_usuario] ?? '';
+        }
         $usuarios[] = $usuario;
     }
     return $usuarios;
@@ -254,7 +259,8 @@ function listar_duenos_de_soporte(string $nombre_soporte): array {
  * @param string $nombre_soporte Nombre del soporte.
  * @return array Lista de usuarios.
  */
-function listar_usuarios_de_soporte(string $nombre_soporte): array {
+function listar_usuarios_de_soporte(string $nombre_soporte, bool $incluir_app = false): array {
+    $mapa_app = $incluir_app ? _extraer_mapa_apps_de_usuarios_identidad() : [];
     // Fase B3.1: ID especial directo.
     $nodo_soporte = Nodo::nodo_por_id('us_' . $nombre_soporte);
     if (!$nodo_soporte) return [];
@@ -275,12 +281,20 @@ function listar_usuarios_de_soporte(string $nombre_soporte): array {
 
     $usuarios = [];
     foreach ($nodo_duenos->adyacentes() as $nombre_dueno => $nodo_dueno) {
-        $usuarios[] = _formatear_usuario_para_admin((string)$nombre_dueno, $nodo_dueno, $con_codigo);
+        $u_form = _formatear_usuario_para_admin((string)$nombre_dueno, $nodo_dueno, $con_codigo);
+        if ($incluir_app) {
+            $u_form['app'] = $mapa_app[(string)$nombre_dueno] ?? '';
+        }
+        $usuarios[] = $u_form;
 
         $nodo_terminales = $nodo_dueno->adyacente('terminales');
         if ($nodo_terminales) {
             foreach ($nodo_terminales->adyacentes() as $nombre_terminal => $nodo_terminal) {
-                $usuarios[] = _formatear_usuario_para_admin((string)$nombre_terminal, $nodo_terminal, $con_codigo);
+                $u_term = _formatear_usuario_para_admin((string)$nombre_terminal, $nodo_terminal, $con_codigo);
+                if ($incluir_app) {
+                    $u_term['app'] = $mapa_app[(string)$nombre_terminal] ?? '';
+                }
+                $usuarios[] = $u_term;
             }
         }
     }
@@ -327,6 +341,42 @@ function listar_nombres_usuarios_para_soporte(string $nombre_soporte, string $no
     }
 
     return array_keys($nombres);
+}
+
+/**
+ * Extrae un mapa nombre_usuario → app desde el grafo identidad.
+ *
+ * Carga identidad (parcial, solo `usuarios`), extrae los `app`,
+ * y recarga la app respetando los contextos previos. Si el
+ * grafo identidad no existe o falla la carga, devuelve []
+ * sin fallar.
+ *
+ * Costo: 2 cargas de grafo (identidad + app). Solo se llama
+ * cuando el panel admin pide la columna App.
+ *
+ * @return array<string,string>
+ * @since 1.5piloto.84p (A.3a)
+ */
+function _extraer_mapa_apps_de_usuarios_identidad(): array {
+    $contextos_previos = Controlador::contextos_cargados();
+    $mapa = [];
+    $ok = Controlador::cargar_parcial(ConfiguracionApli::NOMBRE_APP_IDENTIDAD, ['usuarios']);
+    if ($ok === true) {
+        $raiz = Nodo::nodo_por_id('usuarios');
+        if ($raiz) {
+            foreach ($raiz->adyacentes() as $nombre => $nodo) {
+                $nodo_app = $nodo->adyacente('app');
+                $mapa[(string)$nombre] = $nodo_app ? (string)$nodo_app->dato() : '';
+            }
+        }
+    }
+    // Restaurar app con los mismos contextos.
+    if (!empty($contextos_previos)) {
+        Controlador::cargar_parcial(ConfiguracionApli::NOMBRE_APP, $contextos_previos);
+    } else {
+        Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+    }
+    return $mapa;
 }
 
 /**

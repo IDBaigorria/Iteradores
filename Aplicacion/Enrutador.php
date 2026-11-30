@@ -4,7 +4,7 @@
  *
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.84k
+ * @version   1.5piloto.84p
  */
 
 use Iteradores\Nodos\Nodo;
@@ -622,10 +622,11 @@ function enrutar_peticion_post(string $accion, array $post): void {
                     break;
 
                 case 'listar_usuarios':
+                    // A.3a: el panel admin pide la columna App.
                     if ($nivel_sol === 'soporte') {
-                        responder_json(['exito' => true, 'usuarios' => listar_usuarios_de_soporte($nombre_sol_admin)]);
+                        responder_json(['exito' => true, 'usuarios' => listar_usuarios_de_soporte($nombre_sol_admin, true)]);
                     } else {
-                        responder_json(['exito' => true, 'usuarios' => listar_usuarios()]);
+                        responder_json(['exito' => true, 'usuarios' => listar_usuarios(true)]);
                     }
                     break;
 
