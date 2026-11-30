@@ -1219,9 +1219,18 @@
  * admin. Fallback O(N) para usuarios no indexados
  * todavía. Ver `plan_actual.md` §8.5.
  *
+ * **A.2b (v1.5piloto.84n): optimización de cargas en login.**
+ * El login baja de 5-7 cargas a 2-3. `en_grafo_credenciales`
+ * gana un 3er parámetro `$restaurar_app` (default `true`);
+ * el login pasa `false` para no recargar app al salir.
+ * `_construir_respuesta_login` recibe los datos de perfil
+ * como array (extraídos en el lookup HMAC o en el auto-
+ * poblado), así no recarga identidad ni app. Ver
+ * `plan_actual.md` §8.5.
+ *
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.84l
+ * @version   1.5piloto.84n
  */
 
 // El framework y los módulos de la aplicación ya fueron cargados en index.php.

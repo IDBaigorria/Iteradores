@@ -11,7 +11,7 @@
  *
  * @package   Iteradores
  * @since     1.5piloto.70
- * @version   1.5piloto.83k
+ * @version   1.5piloto.84n
  */
 
 use Iteradores\Nodos\Nodo;
@@ -40,7 +40,7 @@ $GLOBALS['__en_grafo_credenciales'] = false;
  * @param callable $fn Callback a ejecutar en el contexto de credenciales.
  * @return mixed El valor devuelto por el callback.
  */
-function en_grafo_credenciales(callable $fn, bool $guardar_app_antes = true) {
+function en_grafo_credenciales(callable $fn, bool $guardar_app_antes = true, bool $restaurar_app = true) {
     if (!empty($GLOBALS['__en_grafo_credenciales'])) {
         return $fn();
     }
@@ -106,18 +106,25 @@ function en_grafo_credenciales(callable $fn, bool $guardar_app_antes = true) {
 
         return $resultado;
     } finally {
-        // Recargar la app respetando el modo previo (parcial o total).
-        // Si falla, es un error fatal: la superestructura quedaría
-        // vacía y el próximo guardado podría pisar el grafo.
-        if (!empty($contextos_app_previos)) {
-            $ok_carga = Controlador::cargar_parcial(ConfiguracionApli::NOMBRE_APP, $contextos_app_previos);
-        } else {
-            $ok_carga = Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
-        }
+        // Fix A.2b (v1.5piloto.84n): con $restaurar_app = false,
+        // NO recargar app al salir. Lo usa el flujo de login,
+        // que no necesita app cargada y quiere ahorrarse la
+        // carga extra. El llamador es responsable del estado
+        // final: si necesita app, la carga después.
         $GLOBALS['__en_grafo_credenciales'] = false;
-        if (!$ok_carga) {
-            Controlador::_error("en_grafo_credenciales: no se pudo recargar la app \"" . ConfiguracionApli::NOMBRE_APP . "\".");
-            throw new \RuntimeException("No se pudo recargar el grafo de la aplicacion tras operar en credenciales.");
+        if ($restaurar_app) {
+            // Recargar la app respetando el modo previo (parcial o total).
+            // Si falla, es un error fatal: la superestructura quedaría
+            // vacía y el próximo guardado podría pisar el grafo.
+            if (!empty($contextos_app_previos)) {
+                $ok_carga = Controlador::cargar_parcial(ConfiguracionApli::NOMBRE_APP, $contextos_app_previos);
+            } else {
+                $ok_carga = Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+            }
+            if (!$ok_carga) {
+                Controlador::_error("en_grafo_credenciales: no se pudo recargar la app \"" . ConfiguracionApli::NOMBRE_APP . "\".");
+                throw new \RuntimeException("No se pudo recargar el grafo de la aplicacion tras operar en credenciales.");
+            }
         }
     }
 }

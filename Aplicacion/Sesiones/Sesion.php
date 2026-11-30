@@ -4,7 +4,7 @@
  *
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.84f
+ * @version   1.5piloto.84n
  */
 
 use Iteradores\Nodos\Nodo;
@@ -71,7 +71,7 @@ function crear_sesion(string $nombre_usuario): string {
         $raiz_sesiones->_adyacente_en($nodo_sesion, $token);
 
         return $token;
-    }, false);
+    }, false, false);  // Fix A.2b: no recargar app (el login ya no la tiene).
 }
 
 /**

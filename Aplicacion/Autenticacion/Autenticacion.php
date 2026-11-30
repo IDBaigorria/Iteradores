@@ -10,7 +10,7 @@
  *
  * @package   Iteradores
  * @since     1.5piloto.1
- * @version   1.5piloto.84m
+ * @version   1.5piloto.84o
  */
 
 use Iteradores\Configuracion\Conf;
@@ -31,13 +31,19 @@ include_once("./Controlador/Controlador.php");
 function autenticar_por_codigo(string $codigo): ?array {
     $ip_cliente = _ip_cliente();
 
-    // Fase A.2 (v1.5piloto.84l): intentar lookup O(1) por HMAC
-    // en el grafo identidad antes de recorrer credenciales.
-    $nombre_candidato = _lookup_hmac_identidad($codigo);
+    // A.2b: intentar lookup O(1) por HMAC en identidad.
+    // Devuelve ['nombre', 'datos'] o null. Deja el estado en
+    // identidad (NO recarga app: la app no hace falta acá).
+    $hit_hmac = _lookup_hmac_identidad($codigo);
+    $nombre_candidato = $hit_hmac['nombre'] ?? null;
+    $datos_perfil = $hit_hmac['datos'] ?? null;
     $via_hmac = ($nombre_candidato !== null);
 
     $nombre_usuario = null;
 
+    // A.2b: $restaurar_app = false. Al salir de credenciales,
+    // app no se recarga. El login no la necesita. Ahorra una
+    // carga por login.
     en_grafo_credenciales(function() use ($codigo, $ip_cliente, $nombre_candidato, &$nombre_usuario, &$via_hmac) {
         $raiz_usuarios = Nodo::nodo_por_id('usuarios');
         if (!$raiz_usuarios) {
@@ -61,11 +67,10 @@ function autenticar_por_codigo(string $codigo): ?array {
                     return;
                 }
             }
-            // HMAC stale (hash cambió o nodo no existe): caer al O(N).
             $via_hmac = false;
         }
 
-        // 2. Fallback O(N): recorrer todos los usuarios.
+        // 2. Fallback O(N).
         $encontrado = null;
         $encontrado_nodo = null;
         foreach ($raiz_usuarios->adyacentes() as $nombre => $nodo_usuario) {
@@ -90,17 +95,22 @@ function autenticar_por_codigo(string $codigo): ?array {
         _registrar_login_exitoso($encontrado_nodo, $ip_cliente, 'codigo_hash', $codigo);
         $nombre_usuario = $encontrado;
         log_persistencia_establecer_usuario((string)$encontrado);
-    }, false);
+    }, false, false);
 
     if ($nombre_usuario === null) return null;
 
-    // Fase A.2: si el login fue por O(N), indexar el HMAC para
-    // el próximo login. Si fue por HMAC, ya estaba indexado.
+    // 3. Auto-poblar HMAC si fue por O(N).
+    //    _guardar_hmac_en_identidad devuelve los datos del perfil
+    //    (ya cargados en identidad), así no hay que recargar.
     if (!$via_hmac) {
-        _guardar_hmac_en_identidad($nombre_usuario, $codigo);
+        $datos_hmac = _guardar_hmac_en_identidad($nombre_usuario, $codigo);
+        if ($datos_hmac !== null) {
+            $datos_perfil = $datos_hmac;
+        }
     }
 
-    return _construir_respuesta_login($nombre_usuario);
+    // 4. Construir respuesta con los datos ya extraídos.
+    return _construir_respuesta_login($nombre_usuario, $datos_perfil);
 }
 
 /**
@@ -152,11 +162,16 @@ function autenticar_por_usuario(string $nombre_usuario, string $contrasena): ?ar
         // callback, para que el guardar_ambos(credenciales) del
         // finally ya tenga el tag [user=X].
         log_persistencia_establecer_usuario($nombre_usuario);
-    }, false);  // Fix 1.5piloto.83o: no guardar la app (solo credenciales).
+    }, false, false);  // Fix 1.5piloto.83o + A.2b: no guardar app ni recargarla.
 
     if (!$verificado) return null;
 
-    return _construir_respuesta_login($nombre_usuario);
+    // A.2b: el login por usuario+contraseña ya sabe el nombre,
+    // no necesita el lookup HMAC. Cargar perfil de identidad
+    // (o app como fallback).
+    $datos_perfil = _datos_perfil_desde_identidad_o_app($nombre_usuario);
+
+    return _construir_respuesta_login($nombre_usuario, $datos_perfil);
 }
 
 /**
@@ -329,40 +344,26 @@ function _registrar_login_exitoso(Nodo $nodo_usuario, string $ip_cliente, string
  * @param string $nombre_usuario Nombre de usuario.
  * @return array|null Datos del usuario autenticado o null.
  */
-function _construir_respuesta_login(string $nombre_usuario): ?array {
-    // Fase B3.1: ID especial directo. La raíz `usuarios` puede
-    // no estar cargada en modo de carga parcial.
-    $nodo_app = Nodo::nodo_por_id('us_' . $nombre_usuario);
-    if (!$nodo_app) return null;
-
-    $nodo_nivel = $nodo_app->adyacente('nivel');
-    $nodo_nombre_real = $nodo_app->adyacente('nombre_real');
+function _construir_respuesta_login(string $nombre_usuario, ?array $datos = null): ?array {
+    // A.2b: si no vienen los datos de perfil, cargarlos de
+    // identidad (preferido) o app (fallback).
+    if ($datos === null) {
+        $datos = _datos_perfil_desde_identidad_o_app($nombre_usuario);
+    }
+    if ($datos === null) return null;
 
     $usuario = [
         'nombre_usuario' => $nombre_usuario,
-        'nombre_real' => $nodo_nombre_real ? $nodo_nombre_real->dato() : $nombre_usuario,
-        'nivel' => $nodo_nivel ? $nodo_nivel->dato() : 'terminal',
+        'nombre_real' => !empty($datos['nombre_real']) ? (string)$datos['nombre_real'] : $nombre_usuario,
+        'nivel' => !empty($datos['nivel']) ? (string)$datos['nivel'] : 'terminal',
     ];
 
     if ($usuario['nivel'] === 'soporte') {
-        $duenos = [];
-        $nodo_duenos = $nodo_app->adyacente('duenos');
-        if ($nodo_duenos) {
-            foreach ($nodo_duenos->adyacentes() as $nombre_d => $nodo_d) {
-                $duenos[] = (string)$nombre_d;
-            }
-        }
-        $usuario['duenos'] = $duenos;
+        $usuario['duenos'] = is_array($datos['duenos'] ?? null) ? $datos['duenos'] : [];
     }
 
-    // Fase 1 de seguridad (1.5piloto.84a): agregar el dueño
-    // acá adentro, para que el array esté completo ANTES de
-    // guardar la sesión PHP. Antes lo hacía el Enrutador
-    // después de _construir_respuesta_login, y la sesión PHP
-    // se guardaba sin el dueño.
     if ($usuario['nivel'] === 'terminal') {
-        $nodo_dueno = $nodo_app->adyacente('dueno');
-        $usuario['dueno'] = $nodo_dueno ? $nodo_dueno->dato() : '';
+        $usuario['dueno'] = (string)($datos['dueno'] ?? '');
     }
 
     $token = crear_sesion($nombre_usuario);
@@ -414,39 +415,107 @@ function _calcular_hmac(string $codigo): string {
  * @param string $codigo
  * @return string|null
  */
-function _lookup_hmac_identidad(string $codigo): ?string {
+function _lookup_hmac_identidad(string $codigo): ?array {
     $hmac = _calcular_hmac($codigo);
     if ($hmac === '') return null;
 
-    $resultado = null;
-
+    // A.2b: cargar identidad COMPLETA (indices + usuarios) en una
+    // sola pasada, para no tener que recargar identidad después
+    // en _construir_respuesta_login. Deja el estado en identidad.
     $ok = Controlador::cargar_parcial(
         ConfiguracionApli::NOMBRE_APP_IDENTIDAD,
-        ['indices']
+        ['indices', 'usuarios']
     );
-    if ($ok === true) {
-        $indices = Nodo::nodo_por_id('indices');
-        if ($indices) {
-            $codigos_hmac = $indices->adyacente('codigos_hmac');
-            if ($codigos_hmac) {
-                $nodo_usuario = $codigos_hmac->adyacente($hmac);
-                if ($nodo_usuario) {
-                    $resultado = (string)$nodo_usuario->dato();
-                }
+    if ($ok !== true) return null;
+
+    $indices = Nodo::nodo_por_id('indices');
+    if (!$indices) return null;
+
+    $codigos_hmac = $indices->adyacente('codigos_hmac');
+    if (!$codigos_hmac) return null;
+
+    $nodo_usuario = $codigos_hmac->adyacente($hmac);
+    if (!$nodo_usuario) return null;
+
+    $nombre = (string)$nodo_usuario->dato();
+    $datos = _extraer_datos_perfil_identidad($nodo_usuario);
+
+    return ['nombre' => $nombre, 'datos' => $datos];
+}
+
+/**
+ * Extrae los datos de perfil de un nodo `us_<nombre>` en el
+ * grafo identidad. Funciona igual si el nodo es del grafo
+ * app (los enlaces son los mismos: `nivel`, `nombre_real`,
+ * `email`, `dueno`, `duenos`).
+ *
+ * @param Nodo $nodo_perfil
+ * @return array{nivel:string, nombre_real:string, email:string, dueno?:string, duenos?:array}
+ */
+function _extraer_datos_perfil_identidad(Nodo $nodo_perfil): array {
+    $nivel_nodo = $nodo_perfil->adyacente('nivel');
+    $nivel = $nivel_nodo ? (string)$nivel_nodo->dato() : 'terminal';
+
+    $nr_nodo = $nodo_perfil->adyacente('nombre_real');
+    $nombre_real = $nr_nodo ? (string)$nr_nodo->dato() : '';
+
+    $email_nodo = $nodo_perfil->adyacente('email');
+    $email = $email_nodo ? (string)$email_nodo->dato() : '';
+
+    $datos = [
+        'nivel' => $nivel,
+        'nombre_real' => $nombre_real,
+        'email' => $email,
+    ];
+
+    if ($nivel === 'terminal') {
+        $d = $nodo_perfil->adyacente('dueno');
+        $datos['dueno'] = $d ? (string)$d->dato() : '';
+    }
+
+    if ($nivel === 'soporte') {
+        $duenos = [];
+        $ds = $nodo_perfil->adyacente('duenos');
+        if ($ds) {
+            foreach ($ds->adyacentes() as $n => $_) {
+                $duenos[] = (string)$n;
             }
+        }
+        $datos['duenos'] = $duenos;
+    }
+
+    return $datos;
+}
+
+/**
+ * Carga los datos de perfil de un usuario. Intenta identidad
+ * primero (liviano, 1 carga parcial), después app (fallback).
+ * Deja la superestructura en el grafo que cargó.
+ *
+ * @param string $nombre
+ * @return array|null
+ */
+function _datos_perfil_desde_identidad_o_app(string $nombre): ?array {
+    // Intento 1: identidad.
+    $ok_id = Controlador::cargar_parcial(
+        ConfiguracionApli::NOMBRE_APP_IDENTIDAD,
+        ['usuarios']
+    );
+    if ($ok_id === true) {
+        $nodo_id = Nodo::nodo_por_id('us_' . $nombre);
+        if ($nodo_id) {
+            return _extraer_datos_perfil_identidad($nodo_id);
         }
     }
 
-    // Fase A.2-fix (v1.5piloto.84m): recargar app antes de
-    // retornar. El llamador (autenticar_por_codigo) entra
-    // a en_grafo_credenciales, que asume app cargada y,
-    // con $guardar_app_antes=false, no la recarga antes.
-    // Si dejamos el estado en identidad parcial, el finally
-    // de en_grafo_credenciales no puede recargar app y tira
-    // RuntimeException (bug de A.2).
-    Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+    // Fallback: app.
+    $ok_app = Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
+    if ($ok_app !== true) return null;
 
-    return $resultado;
+    $nodo_app = Nodo::nodo_por_id('us_' . $nombre);
+    if (!$nodo_app) return null;
+
+    return _extraer_datos_perfil_identidad($nodo_app);
 }
 
 /**
@@ -459,25 +528,19 @@ function _lookup_hmac_identidad(string $codigo): ?string {
  *
  * @param string $nombre
  * @param string $codigo
- * @return bool True si guardó.
+ * @return array|null Datos de perfil si guardó; null si falló.
  */
-function _guardar_hmac_en_identidad(string $nombre, string $codigo): bool {
+function _guardar_hmac_en_identidad(string $nombre, string $codigo): ?array {
     $hmac = _calcular_hmac($codigo);
-    if ($hmac === '') return false;
+    if ($hmac === '') return null;
 
     $ok = Controlador::cargar(ConfiguracionApli::NOMBRE_APP_IDENTIDAD);
-    if ($ok !== true) {
-        Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
-        return false;
-    }
+    if ($ok !== true) return null;
 
     $indices = Nodo::nodo_por_id('indices');
     if (!$indices) {
         $indices = Nodo::crear_con_id('indices');
-        if (!$indices) {
-            Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
-            return false;
-        }
+        if (!$indices) return null;
     }
 
     $codigos_hmac = $indices->adyacente('codigos_hmac');
@@ -488,15 +551,19 @@ function _guardar_hmac_en_identidad(string $nombre, string $codigo): bool {
 
     $nodo_usuario = Nodo::nodo_por_id('us_' . $nombre);
     if (!$nodo_usuario) {
-        Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
-        return false;
+        return null;
     }
 
     if (!$codigos_hmac->adyacente($hmac)) {
         $codigos_hmac->_adyacente_en($nodo_usuario, $hmac);
     }
 
+    // A.2b: extraer los datos de perfil ANTES de guardar y
+    // devolverlos. Así el llamador no tiene que recargar
+    // identidad para _construir_respuesta_login.
+    $datos = _extraer_datos_perfil_identidad($nodo_usuario);
+
     $saved = Controlador::guardar(ConfiguracionApli::NOMBRE_APP_IDENTIDAD);
-    Controlador::cargar(ConfiguracionApli::NOMBRE_APP);
-    return $saved;
+    if (!$saved) return null;
+    return $datos;
 }

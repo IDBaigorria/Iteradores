@@ -12,7 +12,7 @@
  * vía `Entorno::es_pruebas()`.
  *
  * @author Ignacio David Baigorria
- * @version 1.5piloto.84l
+ * @version 1.5piloto.84n
  * @since   1.5piloto.76e
  */
 
@@ -46,7 +46,7 @@ class ConfiguracionApli extends Conf {
      *
      * @var string
      */
-    public const VERSION_APP = "1.5piloto.84l";
+    public const VERSION_APP = "1.5piloto.84n";
 
     /**
      * Autor de la aplicación piloto.

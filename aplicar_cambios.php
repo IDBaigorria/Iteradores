@@ -1,79 +1,72 @@
 <?php
 /**
- * Aplicador — A.2-fix: _lookup_hmac_identidad recarga app.
+ * Aplicador — A.2b-fix: reparar docblock partido de _guardar_hmac_en_identidad.
  *
  * Uso (raíz del proyecto): php aplicar_cambios.php
  */
 
 $modo_estricto = true;
 $raiz_proyecto = __DIR__;
-$version_nueva = '1.5piloto.84m';
+$version_nueva = '1.5piloto.84o';
 $htmls_a_bumpear = [];
 
 $cambios = [
 
+    // B1: eliminar el /** huérfano del docblock partido (parte de arriba).
     [
         'tipo' => 'reemplazar',
         'archivo' => 'Aplicacion/Autenticacion/Autenticacion.php',
-        'descripcion' => 'A.2-fix: _lookup_hmac_identidad recarga app antes de retornar',
+        'descripcion' => 'A.2b-fix: eliminar /** huérfano del docblock partido',
         'buscar' => [
-            'function _lookup_hmac_identidad(string $codigo): ?string {',
-            '    $hmac = _calcular_hmac($codigo);',
-            '    if ($hmac === \'\') return null;',
-            '',
-            '    $ok = Controlador::cargar_parcial(',
-            '        ConfiguracionApli::NOMBRE_APP_IDENTIDAD,',
-            '        [\'indices\']',
-            '    );',
-            '    if ($ok !== true) return null;',
-            '',
-            '    $indices = Nodo::nodo_por_id(\'indices\');',
-            '    if (!$indices) return null;',
-            '',
-            '    $codigos_hmac = $indices->adyacente(\'codigos_hmac\');',
-            '    if (!$codigos_hmac) return null;',
-            '',
-            '    $nodo_usuario = $codigos_hmac->adyacente($hmac);',
-            '    if (!$nodo_usuario) return null;',
-            '',
-            '    return (string)$nodo_usuario->dato();',
-            '}',
+            '/**',
+            ' * Guarda el HMAC del usuario en el grafo identidad.',
+            ' *',
+            ' * Carga identidad completa (es chica), escribe',
+            ' * `indices/codigos_hmac/<hmac> → us_<nombre>` y guarda.',
+            ' * Al volver, deja la superestructura en estado app (el',
+            ' * llamador espera eso para _construir_respuesta_login).',
+            ' *',
+            '/**',
+            ' * Extrae los datos de perfil de un nodo `us_<nombre>` en el',
         ],
         'reemplazar' => [
-            'function _lookup_hmac_identidad(string $codigo): ?string {',
-            '    $hmac = _calcular_hmac($codigo);',
-            '    if ($hmac === \'\') return null;',
-            '',
-            '    $resultado = null;',
-            '',
-            '    $ok = Controlador::cargar_parcial(',
-            '        ConfiguracionApli::NOMBRE_APP_IDENTIDAD,',
-            '        [\'indices\']',
-            '    );',
-            '    if ($ok === true) {',
-            '        $indices = Nodo::nodo_por_id(\'indices\');',
-            '        if ($indices) {',
-            '            $codigos_hmac = $indices->adyacente(\'codigos_hmac\');',
-            '            if ($codigos_hmac) {',
-            '                $nodo_usuario = $codigos_hmac->adyacente($hmac);',
-            '                if ($nodo_usuario) {',
-            '                    $resultado = (string)$nodo_usuario->dato();',
-            '                }',
-            '            }',
-            '        }',
-            '    }',
-            '',
-            '    // Fase A.2-fix (v1.5piloto.84m): recargar app antes de',
-            '    // retornar. El llamador (autenticar_por_codigo) entra',
-            '    // a en_grafo_credenciales, que asume app cargada y,',
-            '    // con $guardar_app_antes=false, no la recarga antes.',
-            '    // Si dejamos el estado en identidad parcial, el finally',
-            '    // de en_grafo_credenciales no puede recargar app y tira',
-            '    // RuntimeException (bug de A.2).',
-            '    Controlador::cargar(ConfiguracionApli::NOMBRE_APP);',
-            '',
-            '    return $resultado;',
+            '/**',
+            ' * Extrae los datos de perfil de un nodo `us_<nombre>` en el',
+        ],
+    ],
+
+    // B2: cerrar el docblock de _guardar_hmac_en_identidad correctamente.
+    [
+        'tipo' => 'reemplazar',
+        'archivo' => 'Aplicacion/Autenticacion/Autenticacion.php',
+        'descripcion' => 'A.2b-fix: reconstruir docblock completo de _guardar_hmac_en_identidad',
+        'buscar' => [
+            '    return _extraer_datos_perfil_identidad($nodo_app);',
             '}',
+            '',
+            ' * @param string $nombre',
+            ' * @param string $codigo',
+            ' * @return array|null Datos de perfil si guardó; null si falló.',
+            ' */',
+            'function _guardar_hmac_en_identidad(string $nombre, string $codigo): ?array {',
+        ],
+        'reemplazar' => [
+            '    return _extraer_datos_perfil_identidad($nodo_app);',
+            '}',
+            '',
+            '/**',
+            ' * Guarda el HMAC del usuario en el grafo identidad.',
+            ' *',
+            ' * Carga identidad completa (es chica), escribe',
+            ' * `indices/codigos_hmac/<hmac> → us_<nombre>` y guarda.',
+            ' * Al volver, deja la superestructura en estado app (el',
+            ' * llamador espera eso para _construir_respuesta_login).',
+            ' *',
+            ' * @param string $nombre',
+            ' * @param string $codigo',
+            ' * @return array|null Datos de perfil si guardó; null si falló.',
+            ' */',
+            'function _guardar_hmac_en_identidad(string $nombre, string $codigo): ?array {',
         ],
     ],
 
