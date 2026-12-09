@@ -56,18 +56,24 @@ Los prompts viven en el proyecto. Eso significa:
   conversación.
 - **El prompt que más se toca es `prompts/plan_actual.md`**, que
   es la fuente de verdad sobre dónde quedamos.
-- **Los prompts de framework, piloto y sistema de scripts** se
-  tocan solo cuando cambia lo que documentan (ver §12).
+- **Los prompts de framework, piloto, seguridad e historial** se
+  tocan solo cuando cambia lo que documentan (ver "Cuándo se
+  actualiza cada prompt", abajo).
 
 ### Cuándo se actualiza cada prompt
 
 - **`prompts/plan_actual.md`**: **siempre, al cerrar cada tanda.**
+- **`prompts/prompt_historial_piloto.md`**: **siempre, al cerrar
+  cada tanda del piloto.** Es el changelog histórico del piloto.
+- **`prompts/prompt_historial_iteradores.md`**: **siempre que se
+  toque el framework.** Es el changelog histórico del framework.
 - **`prompts/prompt_piloto.md`**: solo cuando cambia la estructura
-  del piloto (módulos, roles, archivos, estructura de nodos). Su
-  sección §12 está congelada desde v76v.
+  del piloto (módulos, roles, archivos, estructura de nodos).
 - **`prompts/prompt_framework_iteradores.md`**: solo si se toca el
   framework Iteradores (clases `Nodo`, `Iterador`, `Controlador`,
   persistencia, etc.).
+- **`prompts/prompt_seguridad.md`**: solo si cambia el modelo
+  topológico o de seguridad.
 - **`prompts/prompt_sistema_scripts_v2.md`** (este): solo si
   cambia la forma de trabajo en sí.
 

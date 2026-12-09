@@ -37,6 +37,8 @@ El detalle vive en los otros prompts. No duplica.
 - Bug §4.7 (guardado total en cada GET) cerrado y validado en producción.
 - Renumeración de asientos (v84h).
 - Prompt del piloto recortado: §8, §11, §12 y §13 simplificados; historial movido a `prompts/prompt_historial_piloto.md` (v84t/84u).
+- §7 del prompt del piloto reformateado (blockquote continuo) y 6 referencias colgadas corregidas (v84v).
+- `prompt_sistema_scripts_v2.md` §3 actualizado: los dos historiales y `prompt_seguridad.md` agregados a "cuándo se actualiza cada prompt" (v84v).
 - Prompt del framework dividido: historial movido a `prompts/prompt_historial_iteradores.md` (v84q/84r).
 - §11.4 del prompt del framework recortada: DDL y evolución de esquema movidos al historial (v84s).
 

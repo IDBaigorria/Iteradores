@@ -4,16 +4,15 @@ Este es un prompt autocontenido con todo lo que sabemos sobre el **piloto**:
 la aplicación concreta construida sobre el framework Iteradores. Hoy es una
 agencia de viajes para la Parroquia Nuestra Señora del Carmen, Tres Arroyos,
 Argentina. Vive en `prompts/prompt_piloto.md` y se pega al principio de la
-conversación junto con `prompts/prompt_framework_iteradores.md` y
-`prompts/prompt_sistema_scripts.md`.
+conversación junto con `prompts/prompt_framework_iteradores.md`,
+`prompts/prompt_sistema_scripts_v2.md` y `prompts/plan_actual.md`.
 
-Se actualiza con **cada cambio de código**, no solo al cerrar una tanda.
-La sección **Discusión actual** (al final) es la fuente de verdad sobre
-dónde quedamos.
+La fuente de verdad sobre dónde quedamos es
+`prompts/plan_actual.md`, que se actualiza al cerrar cada tanda.
 
 Cuando se entrega un `aplicar_cambios.php` que toca código del piloto, ese
-mismo script incluye los bloques que actualizan este archivo. Ver
-`prompts/prompt_sistema_scripts.md` para el detalle de la regla.
+mismo script incluye los bloques que actualizan los prompts. Ver
+`prompts/prompt_sistema_scripts_v2.md` para el detalle de la regla.
 
 ---
 
@@ -34,7 +33,7 @@ a soportar múltiples **tipos de aplicación**:
 - Tipo actual: `"viajera"`.
 - Próximo tipo: `"tienda"` (catálogo de productos).
 
-El plan de diversificación está en la sección 8.
+El plan de diversificación está en `prompts/plan_actual.md`.
 
 ### 1.3 Plugin de pruebas (proyecto separado)
 
@@ -75,7 +74,7 @@ Cuando llegue el momento, `Conf::NOMBRE_APP` se derivará del subdominio.
   Contiene la clase `ConfServidor`, de la que hereda `Conf`.
 - `index.php`: punto de entrada. Carga framework, persistencia, módulos de
   `Aplicacion/`, crea admin si no existe, enruta POST o sirve HTML.
-  Contiene bloques temporales de migración (ver sección 8.3).
+  Contiene bloques temporales de migración.
 - `aplicacion_POST.php`: manejador de POST. **Contiene la documentación
   viva de la estructura de nodos en un gran bloque PHPDoc.**
 - `aplicacion_GET.html`: interfaz HTML con todos los `<link>` y `<script>`
@@ -178,8 +177,7 @@ pantallas angostas, las tabs van con scroll horizontal.
 
 ### 3.4 Pestaña Grafo (visualizador de la superestructura)
 
-Implementada en v1.5piloto.74p (Fase 1 del plan de optimización,
-ver §8.6). Visible solo para **admin y soporte**.
+Implementada en v1.5piloto.74p. Visible solo para **admin y soporte**.
 
 **Dos sub-pestañas.** Desde v80n la pestaña Grafo tiene dos
 vistas: **Tabla** y **Visual**. La pestaña arranca directamente
@@ -921,55 +919,27 @@ Dos sub-bloques alternables: por código o por usuario+contraseña.
 
 ## 7. HISTORIAL DE VERSIONES
 
-
-
 > **Movido a archivo aparte en v1.5piloto.84t.**
-
 >
-
-> El historial completo del piloto vive en
-
-> `prompts/prompt_historial_piloto.md`. Contiene la entrada
-
-> versión-por-versión de cada cambio: la línea de seguridad
-
-> v84*, la de deuda y lock v83*, la de cancelaciones y
-
-> persistencia v81t-v82d, la de carga parcial v78*, la de
-
-> limpieza de huérfanos v74r-v77*, y toda la historia
-
-> previa desde v26.
-
+> El historial completo del piloto vive en `prompts/prompt_historial_piloto.md`.
+> Contiene la entrada versión-por-versión de cada cambio: la línea de
+> seguridad v84*, la de deuda y lock v83*, la de cancelaciones y persistencia
+> v81t-v82d, la de carga parcial v78*, la de limpieza de huérfanos v74r-v77*,
+> y toda la historia previa desde v26.
 >
-
-> **Regla:** cuando una tanda toque el piloto, la entrada
-
-> correspondiente se agrega **en el archivo de historial**,
-
-> no acá. Este prompt solo lleva la referencia.
-
+> **Regla:** cuando una tanda toque el piloto, la entrada correspondiente se
+> agrega **en el archivo de historial**, no acá. Este prompt solo lleva la
+> referencia.
 >
-
 > **Para retomar el contexto del historial:** leer
-
-> `prompts/prompt_historial_piloto.md` completo si se
-
-> necesita entender por qué el código está como está. La
-
-> fuente viva de "dónde estamos" sigue siendo
-
-> `prompts/plan_actual.md`.
-
+> `prompts/prompt_historial_piloto.md` completo si se necesita entender por
+> qué el código está como está. La fuente viva de "dónde estamos" sigue
+> siendo `prompts/plan_actual.md`.
 >
+> **Versión actual del piloto:** `1.5piloto.84p` (84t es la tanda de recorte
+> documental; el código del piloto no se tocó).
 
-> **Versión actual del piloto:** `1.5piloto.84p` (84t es la
-
-> tanda de recorte documental; el código del piloto no se
-
-> tocó).
-
-
+---
 
 ## 8. CRITERIOS DE ELIMINACIÓN
 
