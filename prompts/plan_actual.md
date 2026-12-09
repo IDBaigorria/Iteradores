@@ -36,6 +36,7 @@ El detalle vive en los otros prompts. No duplica.
 - Visualizador de grafo (Tabla + Visual) con auditoría topológica.
 - Bug §4.7 (guardado total en cada GET) cerrado y validado en producción.
 - Renumeración de asientos (v84h).
+- Prompt del framework dividido: historial movido a `prompts/prompt_historial_iteradores.md` (v84q/84r).
 
 **Fase A (refactor de usuarios + grafo identidad) — en curso:**
 
