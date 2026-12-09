@@ -903,28 +903,50 @@ resto son mejoras.
 
 ---
 
-## 10. HISTORIAL DEL FRAMEWORK
-
-> **Movido a archivo aparte en v1.5piloto.84r.**
->
-> El historial completo del framework vive en
-> `prompts/prompt_historial_iteradores.md`. Contiene la
-> entrada por versión de cada cambio estructural (transacción,
-> chunks, lock, fix del bug §1.5, singleton, etc.) y las
-> notas de bugs pendientes y espejo JS pendiente.
->
-> **Regla:** cuando una tanda toque el framework, la entrada
-> correspondiente se agrega **en el archivo de historial**,
-> no acá. Este prompt solo lleva la referencia.
->
-> **Versión actual del framework:** `1.5i.7x`.
->
-> **Para retomar el contexto del historial:** leer
-> `prompts/prompt_historial_iteradores.md` completo si se
-> necesita entender por qué el código está como está.
-
----
-
+## 10. HISTORIAL DEL FRAMEWORK
+
+
+
+> **Movido a archivo aparte en v1.5piloto.84r.**
+
+>
+
+> El historial completo del framework vive en
+
+> `prompts/prompt_historial_iteradores.md`. Contiene la
+
+> entrada por versión de cada cambio estructural (transacción,
+
+> chunks, lock, fix del bug §1.5, singleton, etc.) y las
+
+> notas de bugs pendientes y espejo JS pendiente.
+
+>
+
+> **Regla:** cuando una tanda toque el framework, la entrada
+
+> correspondiente se agrega **en el archivo de historial**,
+
+> no acá. Este prompt solo lleva la referencia.
+
+>
+
+> **Versión actual del framework:** `1.5i.7x`.
+
+>
+
+> **Para retomar el contexto del historial:** leer
+
+> `prompts/prompt_historial_iteradores.md` completo si se
+
+> necesita entender por qué el código está como está.
+
+
+
+---
+
+
+
 ## 12. ESPEJO EN JAVASCRIPT
 
 El framework Iteradores tiene un espejo en JavaScript para navegador.
