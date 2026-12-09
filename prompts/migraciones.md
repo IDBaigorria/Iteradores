@@ -2,8 +2,9 @@
 
 Este archivo documenta la **secuencia exacta** de migraciones que
 hay que correr para migrar un grafo desde cero (o resetear y
-volver a migrar). Refleja el estado post-v1.5piloto.82d
-(cancelaciones en compartidos + persistencia robusta).
+volver a migrar). Refleja el estado post-v1.5piloto.84j
+(cancelaciones en compartidos + persistencia robusta + grafo
+identidad para multi-app).
 
 Se actualiza cuando cambia la secuencia o el comportamiento de
 algún paso.
@@ -505,13 +506,91 @@ Con el grafo migrado y el buzón drenado:
 
 ---
 
-## 6. Reparación del admin link sin tocar soportes
+## 6. MIGRACIONES ESPECIALES Y REPARACIONES
+
+Esta sección agrupa migraciones que **no van en la secuencia
+principal** de §3: se corren cuando hace falta, no son
+necesarias para que la app arranque.
+
+### 6.1 Reparación del admin link sin tocar soportes
 
 Si por alguna razón el admin link (`us_Administrador → usuarios`)
 desaparece pero **no querés** correr `?migrar_topologia=1` (porque
 va a crear `soporte` singular legacy), existe `?reparar_topologia=1`
 que ya lo repone **sin tocar soportes**. Es el paso 8 de la
 secuencia. Usalo solo si necesitás forzar el admin link.
+
+### 6.2 Migración a identidad (A.1, Fase A)
+
+**Cuándo correrla.** Al arrancar con la **multi-app**. Crea el
+tercer grafo del proyecto (`AdministradorDeViajes_identidad`) y
+copia los perfiles livianos de cada usuario. No toca el grafo
+app ni el de credenciales: es la preparación para A.4/A.5.
+
+**Comando:** `app:migrar_a_identidad`. También disponible en la
+**pestaña Grafo → Migraciones** con el nombre "Migración a
+identidad".
+
+**URL (atajo):** `index.php?migrar_a_identidad=1&nombre_solicitante=<admin_o_soporte>`
+
+- `nombre_solicitante` es obligatorio en producción. En local
+  (`Conf::LOCAL`) se puede omitir.
+- Solo admin/soporte (mismo criterio que `?auditar_topologia=1`).
+- A diferencia del resto de la secuencia de §3, el helper hace
+  su propia carga total del grafo app si `usuarios` no está en
+  memoria, y restaura los contextos previos al final. La URL
+  puede llevar `nombre_solicitante` sin problema.
+
+**Qué hace.**
+
+1. Extrae del grafo app los perfiles livianos de cada usuario:
+   `nivel`, `nombre_real`, `email`, `dueno` (si es terminal),
+   `duenos` (si es soporte).
+2. Carga (o crea) el grafo `AdministradorDeViajes_identidad`.
+3. Asegura los nodos raíz `usuarios` e `indices`.
+4. Escribe un nodo `us_<nombre>` por usuario con los campos del
+   perfil y el enlace `app` (`"global"` para el admin, `"viajes"`
+   para el resto).
+5. Enlaza desde la raíz `usuarios` de identidad.
+6. Restaura el grafo app original (con los contextos que tenía
+   al entrar).
+
+**Output esperado:**
+
+```
+Migración al grafo identidad
+============================
+
+Creados:      N
+Actualizados: M
+Saltados:     K
+
+Listo.
+```
+
+- **Primera corrida:** `Creados > 0` (un nodo por usuario),
+  `Actualizados = 0`, `Saltados = 0`.
+- **Segunda corrida (idempotencia):** `Creados = 0`,
+  `Actualizados = N` (todos los nodos existentes re-escritos),
+  `Saltados = 0`.
+- **`Saltados > 0`** o **`Errores`** en el detalle: usuarios con
+  nombre vacío o fallo de escritura en SQL64. Revisar antes de
+  continuar con A.4/A.5.
+
+**Idempotente.** Correrlo dos veces no rompe nada. Los campos
+existentes se respetan; el enlace `app` mantiene su valor si ya
+estaba puesto (default: `"global"` para `us_Administrador`,
+`"viajes"` para el resto).
+
+**Verificación.**
+
+- `app:estado_indice_hmac` (A.2, v84l): reporta el estado del
+  índice HMAC del login por código. Los HMAC se pueblan al
+  primer login exitoso o al cambiar el código; no hay migración
+  retroactiva. No es bloqueante para A.4/A.5.
+- En la pestaña Grafo → Migraciones, la fila "Migración a
+  identidad" debe aparecer como **aplicada** (auto-detectada por
+  el marcador persistente).
 
 ---
 
@@ -530,6 +609,12 @@ veces no rompe nada. Pero:
 - **El paso 9 (`reparar_arboles`)** con el fix v81n es seguro. Antes
   del fix, borraba `hmi_<term>` de los compartidos. Si todavía
   tenés el fix viejo, **no correrlo** hasta aplicar v81n.
+- **El paso 6.2 (`migrar_a_identidad`)** es la excepción a la
+  regla de "carga total sin `nombre_solicitante`". Acepta (o
+  requiere, según `Conf::LOCAL`) `nombre_solicitante` en la URL
+  porque es admin/soporte. El helper hace su propia carga total
+  del grafo app si hace falta, y restaura los contextos previos
+  al final.
 
 **Grafo parcial.** Todos los pasos asumen **carga total** (GET sin
 `nombre_solicitante`). Con carga parcial, algunos fallan silencioso
@@ -619,6 +704,18 @@ Ver `prompt_framework_iteradores.md` §6.7.
 silenciosa en InfinityFree (4 capas: TEMPORARY TABLE no
 permitida + mysqli_report strict + rate limit de conexiones
 + `cancelar_venta` no chequeaba `guardar_ambos`).
+
+### v84j — Migración al grafo identidad (A.1)
+
+Primera migración de la Fase A (multi-app). Crea el tercer
+grafo `AdministradorDeViajes_identidad` con un perfil
+liviano por usuario: `nivel`, `nombre_real`, `email`,
+`dueno` (terminal), `duenos` (soporte), y `app` (`"global"`
+para admin, `"viajes"` para el resto). No toca app ni
+credenciales: es la preparación para A.4/A.5.
+
+Endpoint: `index.php?migrar_a_identidad=1&nombre_solicitante=<admin_o_soporte>`
+o pestaña Grafo → Migraciones. Idempotente. Ver §6.2.
 
 ### Pendiente (tanda B, próximamente)
 Rediseño de `Arbol.php` a "solo el último hijo tiene `p`". Implica

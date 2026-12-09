@@ -40,6 +40,7 @@ El detalle vive en los otros prompts. No duplica.
 - §7 del prompt del piloto reformateado (blockquote continuo) y 6 referencias colgadas corregidas (v84v).
 - `prompt_sistema_scripts_v2.md` §3 actualizado: los dos historiales y `prompt_seguridad.md` agregados a "cuándo se actualiza cada prompt" (v84v).
 - `prompt_seguridad.md` recortado: bugs resueltos y lecciones movidos a `prompts/prompt_historial_seguridad.md`; §8.11-8.13 comprimidos en "Seguridad server-side"; header actualizado a v84v (v84w).
+- `migraciones.md` documenta A.1 (`migrar_a_identidad`) en nueva §6.2 "Migración a identidad"; §6 renombrada a "Migraciones especiales y reparaciones"; §7 con excepción de `nombre_solicitante`; entrada v84j en §8 (v84x).
 - Prompt del framework dividido: historial movido a `prompts/prompt_historial_iteradores.md` (v84q/84r).
 - §11.4 del prompt del framework recortada: DDL y evolución de esquema movidos al historial (v84s).
 
