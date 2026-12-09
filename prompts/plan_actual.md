@@ -37,6 +37,7 @@ El detalle vive en los otros prompts. No duplica.
 - Bug §4.7 (guardado total en cada GET) cerrado y validado en producción.
 - Renumeración de asientos (v84h).
 - Prompt del framework dividido: historial movido a `prompts/prompt_historial_iteradores.md` (v84q/84r).
+- §11.4 del prompt del framework recortada: DDL y evolución de esquema movidos al historial (v84s).
 
 **Fase A (refactor de usuarios + grafo identidad) — en curso:**
 

@@ -1,155 +1,227 @@
 <?php
 /**
- * Aplicador de cambios automáticos — Piloto PHP.
+ * Aplicador — Ronda 3 (corregido): achicar §11.4 del prompt del framework.
  *
- * Ronda 2 de 2: reemplaza §10 (historial) del prompt del framework
- * por una referencia al archivo extraído en la ronda 1, y agrega la
- * nota de la tanda en prompts/plan_actual.md.
+ * Fix respecto a la versión anterior: el bloque `buscar` del primer
+ * reemplazo usaba un line-wrapping distinto al del archivo real.
+ * Se ajusta al wrapping actual del archivo.
  *
- * El prompt del framework se computa programáticamente (extrae §10
- * y lo reemplaza por la referencia) para no meter 250 líneas de
- * 'buscar' frágiles. Se escribe preservando el EOL original.
- *
- * Uso:
- *   php aplicar_cambios.php
- *
- * Si PHP no está en el PATH del sistema:
- *   C:\xampp\php\php.exe aplicar_cambios.php
+ * Uso (raíz del proyecto): php aplicar_cambios.php
  */
-
-// ============================================================
-// Configuración
-// ============================================================
 
 $modo_estricto = true;
 $raiz_proyecto = __DIR__;
-$version_nueva = 'v1.5piloto.84r';
-
-// ============================================================
-// Pre-procesamiento: computar el nuevo prompt del framework
-// ============================================================
-
-$ruta_fw = $raiz_proyecto . '/prompts/prompt_framework_iteradores.md';
-if (!file_exists($ruta_fw)) {
-    echo "[FALLO] No se encontró prompts/prompt_framework_iteradores.md\n";
-    exit(1);
-}
-$texto_fw = file_get_contents($ruta_fw);
-if ($texto_fw === false) {
-    echo "[FALLO] No se pudo leer prompts/prompt_framework_iteradores.md\n";
-    exit(1);
-}
-$tamano_antes = strlen($texto_fw);
-$texto_fw_unix = str_replace("\r\n", "\n", $texto_fw);
-
-$marca_inicio = "## 10. HISTORIAL DEL FRAMEWORK\n";
-$pos_inicio = strpos($texto_fw_unix, $marca_inicio);
-if ($pos_inicio === false) {
-    echo "[FALLO] No se encontró '## 10. HISTORIAL DEL FRAMEWORK' en el prompt.\n";
-    echo "        ¿Ya se corrió la ronda 2, o el marcador cambió?\n";
-    exit(1);
-}
-
-$marca_fin = "## 12. ESPEJO EN JAVASCRIPT\n";
-$pos_fin = strpos($texto_fw_unix, $marca_fin, $pos_inicio + strlen($marca_inicio));
-if ($pos_fin === false) {
-    echo "[FALLO] No se encontró '## 12. ESPEJO EN JAVASCRIPT' después de §10.\n";
-    exit(1);
-}
-
-$reemplazo_10 = <<<MD
-## 10. HISTORIAL DEL FRAMEWORK
-
-> **Movido a archivo aparte en v1.5piloto.84r.**
->
-> El historial completo del framework vive en
-> `prompts/prompt_historial_iteradores.md`. Contiene la
-> entrada por versión de cada cambio estructural (transacción,
-> chunks, lock, fix del bug §1.5, singleton, etc.) y las
-> notas de bugs pendientes y espejo JS pendiente.
->
-> **Regla:** cuando una tanda toque el framework, la entrada
-> correspondiente se agrega **en el archivo de historial**,
-> no acá. Este prompt solo lleva la referencia.
->
-> **Versión actual del framework:** `1.5i.7x`.
->
-> **Para retomar el contexto del historial:** leer
-> `prompts/prompt_historial_iteradores.md` completo si se
-> necesita entender por qué el código está como está.
-
----
-
-
-MD;
-
-$texto_fw_nuevo_unix = substr($texto_fw_unix, 0, $pos_inicio)
-    . $reemplazo_10
-    . substr($texto_fw_unix, $pos_fin);
-
-// Preservar EOL original
-$eol_fw = (strpos($texto_fw, "\r\n") !== false) ? "\r\n" : "\n";
-$texto_fw_nuevo = ($eol_fw === "\n")
-    ? $texto_fw_nuevo_unix
-    : str_replace("\n", "\r\n", $texto_fw_nuevo_unix);
-
-$tamano_despues = strlen($texto_fw_nuevo);
-
-// Aviso si el archivo de historial de la ronda 1 no existe
-if (!file_exists($raiz_proyecto . '/prompts/prompt_historial_iteradores.md')) {
-    echo "[WARN] prompts/prompt_historial_iteradores.md no existe (¿corriste la ronda 1?).\n";
-    echo "       La referencia en §10 quedaría apuntando a un archivo inexistente.\n\n";
-}
+$version_nueva = '1.5piloto.84s';
+$htmls_a_bumpear = [];
 
 // ============================================================
 // Cambios a aplicar
 // ============================================================
 
 $cambios = [
+    // ---------------------------------------------------------
+    // 1. §11.4: intro de SQL64 sin "implementado, fase 1"
+    //    (line-wrapping corregido según el archivo real)
+    // ---------------------------------------------------------
+    [
+        'tipo' => 'reemplazar',
+        'archivo' => 'prompts/prompt_framework_iteradores.md',
+        'descripcion' => '§11.4: intro de SQL64 sin "implementado, fase 1"',
+        'buscar' => [
+            '**Método `SQL64` (implementado, fase 1).** Misma base',
+            'de datos que `SQL`, pero usa **tres tablas nuevas**',
+            '(las tablas `nodo` y `adyacente` de SQL quedan',
+            'intactas, así los dos métodos coexisten sin pisarse):',
+        ],
+        'reemplazar' => [
+            '**Método `SQL64` (fase 1 completada).** Misma base de datos',
+            'que `SQL`, pero usa **tres tablas nuevas** (`nodo_contexto`,',
+            '`adyacente_contexto`, `contexto`). Las tablas `nodo` y',
+            '`adyacente` de SQL quedan intactas, así los dos métodos',
+            'coexisten sin pisarse.',
+        ],
+    ],
+
+    // ---------------------------------------------------------
+    // 2. §11.4: DDL + "Actualización v1.5i.8a/b" → referencia
+    // ---------------------------------------------------------
+    [
+        'tipo' => 'reemplazar',
+        'archivo' => 'prompts/prompt_framework_iteradores.md',
+        'descripcion' => '§11.4: DDL y evolución de esquema movidos al historial',
+        'buscar' => [
+            '```sql',
+            'CREATE TABLE nodo_contexto (',
+            '  idsuperestructura VARCHAR(50) NOT NULL,',
+            '  idnodo            VARCHAR(50) NOT NULL,',
+            '  dato              BLOB,',
+            '  contexto_mask     BIGINT UNSIGNED NOT NULL DEFAULT 0,',
+            '  PRIMARY KEY (idsuperestructura, idnodo),',
+            '  INDEX idx_nodo_contexto_super_ctx (idsuperestructura, contexto_mask)',
+            ') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;',
+            '',
+            'CREATE TABLE adyacente_contexto (',
+            '  idsuperestructura VARCHAR(50) NOT NULL,',
+            '  idnodo            VARCHAR(50) NOT NULL,',
+            '  enlace            VARCHAR(100) NOT NULL,',
+            '  idadyacente       VARCHAR(50) NOT NULL,',
+            '  PRIMARY KEY (idsuperestructura, idnodo, enlace, idadyacente)',
+            ') DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;',
+            '',
+            'CREATE TABLE contexto (',
+            '  idsuperestructura VARCHAR(50) NOT NULL,',
+            '  bit               TINYINT UNSIGNED NOT NULL,',
+            '  nombre            VARCHAR(100) NOT NULL,',
+            '  PRIMARY KEY (idsuperestructura, bit),',
+            '  UNIQUE KEY uq_ctx_nombre (idsuperestructura, nombre)',
+            ') DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;',
+            '```',
+            '',
+            '**Actualización v1.5i.8a/b.** El esquema de',
+            '`nodo_contexto` y `adyacente_contexto` cambió.',
+            '`nodo_contexto` ahora usa `id_fila BIGINT',
+            'AUTO_INCREMENT` como PK y `id_especial VARCHAR(50)',
+            'NULL` para el ID especial del framework (NULL para',
+            'los numéricos, que son efímeros).',
+            '`adyacente_contexto` referencia sus extremos por',
+            '`idnodo_fila`/`idadyacente_fila`, no por los IDs del',
+            'framework. El guardado parcial usa un mapa estático',
+            '`$_mapa_id_a_fila` (id_nodo_framework => id_fila).',
+            'Ver historial 1.5i.8a y 1.5i.8b.',
+        ],
+        'reemplazar' => [
+            '**Esquema SQL.** El DDL inicial y su evolución (incluido el',
+            'cambio a `id_fila`/`id_especial` y el mapa `$_mapa_id_a_fila`)',
+            'están documentados en `prompts/prompt_historial_iteradores.md`',
+            '(apéndice "Esquema SQL inicial de contextos" + entradas',
+            '1.5i.8a/b de §10).',
+        ],
+    ],
+
+    // ---------------------------------------------------------
+    // 3. §11.4: Fase 1 sin "framework 1.5i.7k"
+    // ---------------------------------------------------------
+    [
+        'tipo' => 'reemplazar',
+        'archivo' => 'prompts/prompt_framework_iteradores.md',
+        'descripcion' => '§11.4: Fase 1 sin versión en paréntesis',
+        'buscar' => ['- **Fase 1 (completada, framework 1.5i.7k)**:'],
+        'reemplazar' => ['- **Fase 1 (completada)**:'],
+    ],
+
+    // ---------------------------------------------------------
+    // 4. §11.4: Fase 2 sin "framework 1.5i.7k"
+    // ---------------------------------------------------------
+    [
+        'tipo' => 'reemplazar',
+        'archivo' => 'prompts/prompt_framework_iteradores.md',
+        'descripcion' => '§11.4: Fase 2 sin versión en paréntesis',
+        'buscar' => ['- **Fase 2 (completada, framework 1.5i.7k)**:'],
+        'reemplazar' => ['- **Fase 2 (completada)**:'],
+    ],
+
+    // ---------------------------------------------------------
+    // 5. plan_actual.md: anotar la Ronda 3
+    // ---------------------------------------------------------
     [
         'tipo' => 'reemplazar',
         'archivo' => 'prompts/plan_actual.md',
-        'descripcion' => 'Plan actual: nota de división del prompt del framework',
+        'descripcion' => 'Plan actual: nota de la Ronda 3 (recorte de §11.4)',
         'buscar' => [
-            '- Renumeración de asientos (v84h).',
-            '',
-            '**Fase A (refactor de usuarios + grafo identidad) — en curso:**',
+            '- Prompt del framework dividido: historial movido a `prompts/prompt_historial_iteradores.md` (v84q/84r).',
         ],
         'reemplazar' => [
-            '- Renumeración de asientos (v84h).',
             '- Prompt del framework dividido: historial movido a `prompts/prompt_historial_iteradores.md` (v84q/84r).',
+            '- §11.4 del prompt del framework recortada: DDL y evolución de esquema movidos al historial (v84s).',
+        ],
+    ],
+
+    // ---------------------------------------------------------
+    // 6. Historial: apéndice con el DDL inicial + nota 8a/b
+    // ---------------------------------------------------------
+    [
+        'tipo' => 'reemplazar',
+        'archivo' => 'prompts/prompt_historial_iteradores.md',
+        'descripcion' => 'Historial: apéndice con esquema SQL inicial de contextos',
+        'buscar' => [
+            'El framework en sí no cambia mucho. La mayoría de los cambios son en el',
+            'piloto.',
+        ],
+        'reemplazar' => [
+            'El framework en sí no cambia mucho. La mayoría de los cambios son en el',
+            'piloto.',
             '',
-            '**Fase A (refactor de usuarios + grafo identidad) — en curso:**',
+            '---',
+            '',
+            '## Apéndice: esquema SQL inicial de contextos (§11.4 original)',
+            '',
+            'El DDL inicial de las 3 tablas de contextos, antes de la evolución',
+            'documentada en las entradas de §10:',
+            '',
+            '```sql',
+            'CREATE TABLE nodo_contexto (',
+            '  idsuperestructura VARCHAR(50) NOT NULL,',
+            '  idnodo            VARCHAR(50) NOT NULL,',
+            '  dato              BLOB,',
+            '  contexto_mask     BIGINT UNSIGNED NOT NULL DEFAULT 0,',
+            '  PRIMARY KEY (idsuperestructura, idnodo),',
+            '  INDEX idx_nodo_contexto_super_ctx (idsuperestructura, contexto_mask)',
+            ') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;',
+            '',
+            'CREATE TABLE adyacente_contexto (',
+            '  idsuperestructura VARCHAR(50) NOT NULL,',
+            '  idnodo            VARCHAR(50) NOT NULL,',
+            '  enlace            VARCHAR(100) NOT NULL,',
+            '  idadyacente       VARCHAR(50) NOT NULL,',
+            '  PRIMARY KEY (idsuperestructura, idnodo, enlace, idadyacente)',
+            ') DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;',
+            '',
+            'CREATE TABLE contexto (',
+            '  idsuperestructura VARCHAR(50) NOT NULL,',
+            '  bit               TINYINT UNSIGNED NOT NULL,',
+            '  nombre            VARCHAR(100) NOT NULL,',
+            '  PRIMARY KEY (idsuperestructura, bit),',
+            '  UNIQUE KEY uq_ctx_nombre (idsuperestructura, nombre)',
+            ') DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;',
+            '```',
+            '',
+            '**Actualización v1.5i.8a/b.** El esquema de',
+            '`nodo_contexto` y `adyacente_contexto` cambió.',
+            '`nodo_contexto` ahora usa `id_fila BIGINT',
+            'AUTO_INCREMENT` como PK y `id_especial VARCHAR(50)',
+            'NULL` para el ID especial del framework (NULL para',
+            'los numéricos, que son efímeros).',
+            '`adyacente_contexto` referencia sus extremos por',
+            '`idnodo_fila`/`idadyacente_fila`, no por los IDs del',
+            'framework. El guardado parcial usa un mapa estático',
+            '`$_mapa_id_a_fila` (id_nodo_framework => id_fila).',
+            'Ver entradas 1.5i.8a y 1.5i.8b de §10.',
         ],
     ],
 ];
 
 // ============================================================
-// Runner
+// Runner v2 (copiar textual de §14 del prompt v2)
 // ============================================================
 
-echo "=== Aplicador de cambios ===\n\n";
+echo "=== Aplicador ===\n\n";
 
-function detectar_eol(string $contenido): string {
-    return (strpos($contenido, "\r\n") !== false) ? "\r\n" : "\n";
+function detectar_eol(string $c): string { return (strpos($c, "\r\n") !== false) ? "\r\n" : "\n"; }
+function normalizar_a_unix(string $c): string { return str_replace("\r\n", "\n", $c); }
+function normalizar_a_original(string $c, string $e): string { return $e === "\n" ? $c : str_replace("\n", "\r\n", $c); }
+function contar_ocurrencias(string $c, string $b): int {
+    if ($b === '') return 0;
+    $n = 0; $o = 0;
+    while (($p = strpos($c, $b, $o)) !== false) { $n++; $o = $p + strlen($b); }
+    return $n;
 }
-function normalizar_a_unix(string $contenido): string {
-    return str_replace("\r\n", "\n", $contenido);
+
+if (!isset($htmls_a_bumpear) || !is_array($htmls_a_bumpear)) {
+    $htmls_a_bumpear = ['aplicacion_GET.html'];
 }
-function normalizar_a_original(string $contenido, string $eol): string {
-    if ($eol === "\n") return $contenido;
-    return str_replace("\n", "\r\n", $contenido);
-}
-function contar_ocurrencias(string $contenido, string $bloque): int {
-    if ($bloque === '') return 0;
-    $count = 0;
-    $offset = 0;
-    while (($pos = strpos($contenido, $bloque, $offset)) !== false) {
-        $count++;
-        $offset = $pos + strlen($bloque);
-    }
-    return $count;
-}
+if (!isset($version_nueva)) $version_nueva = '';
+$version_nueva = trim((string)$version_nueva);
+$bumpear = ($version_nueva !== '');
 
 $creaciones = [];
 $eliminaciones = [];
@@ -160,78 +232,135 @@ foreach ($cambios as $cambio) {
     if ($tipo === 'crear') { $creaciones[] = $cambio; continue; }
     if ($tipo === 'eliminar') { $eliminaciones[] = $cambio; continue; }
     if (!isset($cambio['archivo']) || !isset($cambio['buscar']) || !isset($cambio['reemplazar'])) {
-        echo "[FALLO] Cambio mal formado (faltan campos).\n";
-        exit(1);
+        echo "[FALLO] Cambio mal formado.\n"; exit(1);
     }
     $reemplazos_por_archivo[$cambio['archivo']][] = $cambio;
 }
 
 $total_reemplazos = 0;
-foreach ($reemplazos_por_archivo as $lista) { $total_reemplazos += count($lista); }
+foreach ($reemplazos_por_archivo as $l) $total_reemplazos += count($l);
+echo "[INFO] " . count($reemplazos_por_archivo) . " archivo(s) a reemplazar, "
+    . count($creaciones) . " a crear, " . count($eliminaciones) . " a eliminar.\n\n";
 
-echo "[INFO] " . count($creaciones) . " archivo(s) a crear, "
-    . $total_reemplazos . " reemplazo(s) en "
-    . count($reemplazos_por_archivo) . " archivo(s), "
-    . count($eliminaciones) . " archivo(s) a eliminar.\n\n";
-
+// --- Fase 1: aplicar reemplazos ---
 $archivos_a_escribir = [];
 $bloques_ok = 0;
 $bloques_fallidos = [];
 
-foreach ($reemplazos_por_archivo as $archivo_rel => $lista_cambios) {
+foreach ($reemplazos_por_archivo as $archivo_rel => $lista) {
     $ruta_abs = $raiz_proyecto . '/' . $archivo_rel;
-    if (!file_exists($ruta_abs)) {
-        $bloques_fallidos[] = "Archivo no encontrado: $archivo_rel";
-        foreach ($lista_cambios as $c) $bloques_fallidos[] = "  - {$c['descripcion']}";
-        continue;
-    }
+    if (!file_exists($ruta_abs)) { $bloques_fallidos[] = "Archivo no encontrado: $archivo_rel"; continue; }
     $contenido_original = file_get_contents($ruta_abs);
     if ($contenido_original === false) { $bloques_fallidos[] = "No se pudo leer: $archivo_rel"; continue; }
-
     $eol = detectar_eol($contenido_original);
     $contenido = normalizar_a_unix($contenido_original);
     $contenido_antes = $contenido;
     $hubo_error = false;
-
-    foreach ($lista_cambios as $cambio) {
+    foreach ($lista as $cambio) {
         $buscar_str = implode("\n", $cambio['buscar']);
         $reemplazar_str = implode("\n", $cambio['reemplazar']);
-        $ocurrencias = contar_ocurrencias($contenido, $buscar_str);
-        if ($ocurrencias === 0) {
-            $bloques_fallidos[] = "$archivo_rel: bloque no encontrado - {$cambio['descripcion']}";
-            $hubo_error = true; continue;
-        }
-        if ($ocurrencias > 1) {
-            $bloques_fallidos[] = "$archivo_rel: bloque ambiguo ($ocurrencias ocurrencias) - {$cambio['descripcion']}";
-            $hubo_error = true; continue;
-        }
+        $n = contar_ocurrencias($contenido, $buscar_str);
+        if ($n === 0) { $bloques_fallidos[] = "$archivo_rel: no encontrado - {$cambio['descripcion']}"; $hubo_error = true; continue; }
+        if ($n > 1) { $bloques_fallidos[] = "$archivo_rel: ambiguo ($n) - {$cambio['descripcion']}"; $hubo_error = true; continue; }
         $contenido = str_replace($buscar_str, $reemplazar_str, $contenido);
         $bloques_ok++;
     }
     if (!$hubo_error && $contenido !== $contenido_antes) {
-        $archivos_a_escribir[$ruta_abs] = normalizar_a_original($contenido, $eol);
+        $archivos_a_escribir[$ruta_abs] = [$contenido, $eol];
     }
-}
-
-// Agregar el prompt del framework a la cola de escritura (después de los reemplazos OK).
-// Solo si no hubo fallos, o si no estamos en modo estricto.
-if (empty($bloques_fallidos) || !$modo_estricto) {
-    $archivos_a_escribir[$ruta_fw] = $texto_fw_nuevo;
 }
 
 if ($modo_estricto && !empty($bloques_fallidos)) {
     echo "=== ABORTADO ===\n";
-    echo "Se detectaron " . count($bloques_fallidos) . " problema(s). No se escribió ningún archivo.\n\n";
     foreach ($bloques_fallidos as $f) echo "  [FALLO] $f\n";
-    echo "\nSugerencia: revisá que el bloque a buscar coincida exactamente con el archivo actual.\n";
     exit(1);
 }
 
-foreach ($archivos_a_escribir as $ruta_abs => $contenido_final) {
+// --- Fase 2: bumps automáticos ---
+$archivos_bump_php_js = [];
+$archivos_bump_js_css = [];
+foreach ($archivos_a_escribir as $ruta_abs => $info) {
+    $rel = substr($ruta_abs, strlen($raiz_proyecto) + 1);
+    $ext = strtolower(pathinfo($ruta_abs, PATHINFO_EXTENSION));
+    if ($ext === 'php' || $ext === 'js') $archivos_bump_php_js[] = $rel;
+    if ($ext === 'js' || $ext === 'css') $archivos_bump_js_css[] = $rel;
+}
+foreach ($creaciones as $cr) {
+    $ext = strtolower(pathinfo($cr['archivo'], PATHINFO_EXTENSION));
+    if ($ext === 'php' || $ext === 'js') $archivos_bump_php_js[] = $cr['archivo'];
+    if ($ext === 'js' || $ext === 'css') $archivos_bump_js_css[] = $cr['archivo'];
+}
+
+$bumps_atversion = 0;
+$bumps_qv = 0;
+$bumps_detalle = [];
+$info_bumps = [];
+
+if ($bumpear) {
+    foreach (array_unique($archivos_bump_php_js) as $archivo_rel) {
+        $ruta_abs = $raiz_proyecto . '/' . $archivo_rel;
+        if (!file_exists($ruta_abs)) continue;
+        if (isset($archivos_a_escribir[$ruta_abs])) {
+            list($contenido, $eol) = $archivos_a_escribir[$ruta_abs];
+        } else {
+            $contenido_original = file_get_contents($ruta_abs);
+            $eol = detectar_eol($contenido_original);
+            $contenido = normalizar_a_unix($contenido_original);
+        }
+        $patron = '/(\*\s+@version\s+)(\S+)/';
+        $viejo = '';
+        $nuevo = preg_replace_callback($patron, function($m) use ($version_nueva, &$viejo) {
+            $viejo = $m[2];
+            return $m[1] . $version_nueva;
+        }, $contenido, 1, $count);
+        if ($count === 0) { $info_bumps[] = "$archivo_rel (sin @version)"; continue; }
+        if ($viejo === $version_nueva) { continue; }
+        $archivos_a_escribir[$ruta_abs] = [normalizar_a_unix($nuevo), $eol];
+        $bumps_atversion++;
+        $bumps_detalle[] = "$archivo_rel  @version $viejo → $version_nueva";
+    }
+
+    foreach ($htmls_a_bumpear as $html_rel) {
+        $html_abs = $raiz_proyecto . '/' . $html_rel;
+        if (!file_exists($html_abs)) { $info_bumps[] = "$html_rel (no encontrado)"; continue; }
+        if (isset($archivos_a_escribir[$html_abs])) {
+            list($html, $eol) = $archivos_a_escribir[$html_abs];
+        } else {
+            $html_orig = file_get_contents($html_abs);
+            $eol = detectar_eol($html_orig);
+            $html = normalizar_a_unix($html_orig);
+        }
+        $html_antes = $html;
+        foreach (array_unique($archivos_bump_js_css) as $archivo_rel) {
+            $base = basename($archivo_rel);
+            $base_esc = preg_quote($base, '/');
+            $patron = '/(' . $base_esc . '\?v=)([^"\'\s>]+)/';
+            $viejo_qv = '';
+            $html = preg_replace_callback($patron, function($m) use ($version_nueva, &$viejo_qv) {
+                $viejo_qv = $m[2];
+                return $m[1] . $version_nueva;
+            }, $html, 1, $c_qv);
+            if ($c_qv > 0 && $viejo_qv !== $version_nueva) {
+                $bumps_qv++;
+                $bumps_detalle[] = "$html_rel  $base ?v= $viejo_qv → $version_nueva";
+            }
+        }
+        if ($html !== $html_antes) {
+            $archivos_a_escribir[$html_abs] = [normalizar_a_unix($html), $eol];
+        }
+    }
+}
+
+// --- Fase 3: escribir ---
+$archivos_escritos = 0;
+foreach ($archivos_a_escribir as $ruta_abs => $info) {
+    list($contenido_unix, $eol) = $info;
+    $contenido_final = normalizar_a_original($contenido_unix, $eol);
     if (file_put_contents($ruta_abs, $contenido_final) === false) {
         echo "[FALLO] No se pudo escribir: " . substr($ruta_abs, strlen($raiz_proyecto) + 1) . "\n";
         continue;
     }
+    $archivos_escritos++;
     echo "[OK] " . substr($ruta_abs, strlen($raiz_proyecto) + 1) . "\n";
 }
 
@@ -250,24 +379,24 @@ foreach ($creaciones as $creacion) {
 
 foreach ($eliminaciones as $elim) {
     $ruta_abs = $raiz_proyecto . '/' . $elim['archivo'];
-    if (!file_exists($ruta_abs)) {
-        echo "[INFO] " . $elim['archivo'] . " no existía (nada que eliminar).\n";
-        continue;
-    }
-    if (unlink($ruta_abs)) {
-        echo "[OK] " . $elim['archivo'] . " (eliminado)\n";
-    } else {
-        echo "[FALLO] No se pudo eliminar: " . $elim['archivo'] . "\n";
-    }
+    if (!file_exists($ruta_abs)) { echo "[INFO] " . $elim['archivo'] . " no existía.\n"; continue; }
+    if (unlink($ruta_abs)) echo "[OK] " . $elim['archivo'] . " (eliminado)\n";
+    else echo "[FALLO] No se pudo eliminar: " . $elim['archivo'] . "\n";
+}
+
+if ($bumpear && (!empty($bumps_detalle) || !empty($info_bumps))) {
+    echo "\n--- Bumps ---\n";
+    foreach ($bumps_detalle as $d) echo "[BUMP] $d\n";
+    foreach ($info_bumps as $i) echo "[INFO] $i\n";
 }
 
 echo "\n=== Resumen ===\n";
 echo "Bloques aplicados: $bloques_ok\n";
-echo "Archivos nuevos:   " . count($creaciones) . "\n";
-echo "Tamaño prompt framework: "
-    . round($tamano_antes / 1024, 1) . " KB -> "
-    . round($tamano_despues / 1024, 1) . " KB ("
-    . round(100 * (1 - $tamano_despues / max($tamano_antes, 1)), 1) . "% menos)\n";
+echo "Archivos escritos: $archivos_escritos\n";
+if ($bumpear) {
+    echo "Bumps @version:    $bumps_atversion\n";
+    echo "Bumps ?v=:         $bumps_qv\n";
+}
 if (!empty($bloques_fallidos)) {
     echo "Fallos: " . count($bloques_fallidos) . "\n";
     foreach ($bloques_fallidos as $f) echo "  - $f\n";

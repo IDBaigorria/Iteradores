@@ -700,49 +700,17 @@ contextos alcanzantes; el conjunto se convierte a
 bitmask. Al cargar, el bitmask se asigna al nodo en
 memoria.
 
-**Método `SQL64` (implementado, fase 1).** Misma base
-de datos que `SQL`, pero usa **tres tablas nuevas**
-(las tablas `nodo` y `adyacente` de SQL quedan
-intactas, así los dos métodos coexisten sin pisarse):
+**Método `SQL64` (fase 1 completada).** Misma base de datos
+que `SQL`, pero usa **tres tablas nuevas** (`nodo_contexto`,
+`adyacente_contexto`, `contexto`). Las tablas `nodo` y
+`adyacente` de SQL quedan intactas, así los dos métodos
+coexisten sin pisarse.
 
-```sql
-CREATE TABLE nodo_contexto (
-  idsuperestructura VARCHAR(50) NOT NULL,
-  idnodo            VARCHAR(50) NOT NULL,
-  dato              BLOB,
-  contexto_mask     BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  PRIMARY KEY (idsuperestructura, idnodo),
-  INDEX idx_nodo_contexto_super_ctx (idsuperestructura, contexto_mask)
-) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-
-CREATE TABLE adyacente_contexto (
-  idsuperestructura VARCHAR(50) NOT NULL,
-  idnodo            VARCHAR(50) NOT NULL,
-  enlace            VARCHAR(100) NOT NULL,
-  idadyacente       VARCHAR(50) NOT NULL,
-  PRIMARY KEY (idsuperestructura, idnodo, enlace, idadyacente)
-) DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
-
-CREATE TABLE contexto (
-  idsuperestructura VARCHAR(50) NOT NULL,
-  bit               TINYINT UNSIGNED NOT NULL,
-  nombre            VARCHAR(100) NOT NULL,
-  PRIMARY KEY (idsuperestructura, bit),
-  UNIQUE KEY uq_ctx_nombre (idsuperestructura, nombre)
-) DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
-```
-
-**Actualización v1.5i.8a/b.** El esquema de
-`nodo_contexto` y `adyacente_contexto` cambió.
-`nodo_contexto` ahora usa `id_fila BIGINT
-AUTO_INCREMENT` como PK y `id_especial VARCHAR(50)
-NULL` para el ID especial del framework (NULL para
-los numéricos, que son efímeros).
-`adyacente_contexto` referencia sus extremos por
-`idnodo_fila`/`idadyacente_fila`, no por los IDs del
-framework. El guardado parcial usa un mapa estático
-`$_mapa_id_a_fila` (id_nodo_framework => id_fila).
-Ver historial 1.5i.8a y 1.5i.8b.
+**Esquema SQL.** El DDL inicial y su evolución (incluido el
+cambio a `id_fila`/`id_especial` y el mapa `$_mapa_id_a_fila`)
+están documentados en `prompts/prompt_historial_iteradores.md`
+(apéndice "Esquema SQL inicial de contextos" + entradas
+1.5i.8a/b de §10).
 
 La tabla `contexto` mapea bit ↔ nombre del ID especial.
 Los bits se asignan por orden alfabético de los IDs
@@ -766,7 +734,7 @@ funcionando.
 
 **Fases.**
 
-- **Fase 1 (completada, framework 1.5i.7k)**:
+- **Fase 1 (completada)**:
   `PerdurarSuperestructuraStringSQL64` (PHP).
   Comportamiento: `guardar` calcula y persiste el
   bitmask; `cargar` lee todo; `cargar_parcial` filtra
@@ -776,7 +744,7 @@ funcionando.
   El `Controlador` marca la superestructura como parcial
   y `guardar` falla si se intenta guardar un grafo
   parcial sin usar `guardar_parcial`.
-- **Fase 2 (completada, framework 1.5i.7k)**:
+- **Fase 2 (completada)**:
   `PerdurarSuperestructuraStringIndexedDB64.js` (JS).
   Espejo de fase 1.
 - **Fase 3** (pendiente): `PerdurarSuperestructuraStringJSON64.php`
