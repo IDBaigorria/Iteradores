@@ -36,6 +36,7 @@ El detalle vive en los otros prompts. No duplica.
 - Visualizador de grafo (Tabla + Visual) con auditoría topológica.
 - Bug §4.7 (guardado total en cada GET) cerrado y validado en producción.
 - Renumeración de asientos (v84h).
+- Prompt del piloto recortado: §8, §11, §12 y §13 simplificados; historial movido a `prompts/prompt_historial_piloto.md` (v84t/84u).
 - Prompt del framework dividido: historial movido a `prompts/prompt_historial_iteradores.md` (v84q/84r).
 - §11.4 del prompt del framework recortada: DDL y evolución de esquema movidos al historial (v84s).
 
