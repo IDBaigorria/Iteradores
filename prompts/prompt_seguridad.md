@@ -9,27 +9,29 @@ Se actualiza cuando: se agrega un patrón nuevo de aislamiento, se
 descubre una fuga, se modifica el modelo de contextos, o se
 documenta un bug relevante.
 
-**Estado al cierre de v1.5piloto.81m:**
+**Estado al cierre de v1.5piloto.84v:**
 
 - La topología es la única fuente de verdad de la seguridad. Los
   chequeos por código (nivel, dueño asignado) siguen existiendo
   como respaldo, pero la garantía fuerte viene del grafo.
 - Los bugs estructurales del framework (§1.5, §1.5.7, §1.5.8,
-  §1.5.10, §1.5.15, §1.5.16) están **resueltos**. Ver §8.
-- El soft delete coordinado está aplicado en **ventas** y
-  **cancelaciones**. Rendiciones y liquidaciones solo las crea
-  el dueño, no aplica.
-- La **carga parcial está activa** desde v78g. Toda operación
-  POST con `nombre_solicitante` carga parcial con `[us_<sol>]`.
-  Excepciones puntuales documentadas en
-  `_contextos_para_operacion`. Ver §8.9.
-- **B3.3c reducido a 4 helpers** (antes 7). Liquidación y
-  rendición se adaptaron en v81h. Ver §8.6.
-- El espejo JS del framework está alineado a **V1.5i.8c**
+  §1.5.10, §1.5.15, §1.5.16) están resueltos. Ver
+  `prompt_historial_seguridad.md`.
+- El soft delete coordinado está aplicado en ventas y
+  cancelaciones. Rendiciones y liquidaciones solo las crea el
+  dueño, no aplica.
+- La carga parcial está activa desde v78g. Toda operación POST
+  con `nombre_solicitante` carga parcial con `[us_<sol>]`.
+  Excepciones puntuales documentadas en `_contextos_para_operacion`.
+- B3.3c cerrado en v81l. Ver historial §6.
+- El espejo JS del framework está alineado a V1.5i.8c
   (V1.5plugin.7b).
-- Los **módulos menores** ya están todos adaptados. Ver §8.7.
+- Seguridad server-side activa: sesión PHP (v84a), impresión
+  cerrada (v84b-d), chequeo de token TTL 30s y pre-escritura
+  (v84e-g). Ver §8.11.
 
 ---
+
 
 ## 1. PRINCIPIO FUNDAMENTAL
 
@@ -598,80 +600,6 @@ En la sesión v79b aparecieron dos:
 `_procesar_pendientes_del_dueno` (Venta.php) y
 `reparar_arboles.php`.
 
-### 5.12 Helpers con contexto implícito
-
-Cuando un helper necesita información que el llamador
-no tiene por qué conocer, **derivarla del contexto en
-vez de exigir que se la pasen**. Firma robusta: el
-parámetro es opcional, y si no viene, el helper lo
-obtiene por su cuenta.
-
-**Caso real (§1.5.11).** Tres funciones de
-`Pasajero.php` llaman a
-`_nombres_arbol_para_contexto($ctx, '')`. Pasar `''`
-como nombre del terminal hacía que el helper devolviera
-null, y las funciones cayeran silenciosamente a los
-nombres default. Pero el contenedor del compartido usa
-nombres parametrizados. Resultado: el terminal nunca
-veía los badges ni los botones relacionados.
-
-**Patrón de la trampa.** El llamador no conoce el
-nombre del terminal (solo tiene el nodo compartido).
-El helper exigía el nombre. El llamador pasaba `''`
-para "no aplica". El helper interpretaba `''` como
-"no hay contexto" y devolvía null. Bug silencioso:
-sin errores, sin warnings, comportamiento incorrecto.
-
-**Fix.** El helper deriva el nombre del propio
-contexto cuando no se lo pasan. El compartido tiene
-`terminales → <nombre>`, de donde se puede leer.
-Retrocompatible: si el nombre viene, se usa tal cual.
-
-**Regla.** Antes de agregar un parámetro obligatorio a
-un helper, preguntarse: "¿el llamador realmente lo
-tiene?". Si no, el helper debe derivarlo del contexto
-o aceptar `null`/`''` como "derivalo vos".
-
-### 5.11 Lecciones de método
-
-**1. El bitmask correcto no garantiza que el flujo
-funcione.** En v79b, los SQLs de diagnóstico mostraron
-que las ventas nuevas tenían la máscara 120 (con el
-bit del dueño) y que el buzón existía. Todo el
-pipeline parecía sano. El bug era un filtro de
-naming que fallaba silenciosamente antes de llegar
-al bitmask. Moraleja: cuando el estado persistido
-parece correcto pero el comportamiento no, **el bug
-está en el código que lo consume, no en los datos**.
-
-**2. Verificar por SQL el estado real antes de asumir.**
-Cuando un fix no resuelve el síntoma, antes de
-proponer otro fix, correr SQLs que muestren el
-estado real. En v79b eso evitó seguir buscando en el
-lugar equivocado (el guardado parcial) cuando el
-problema estaba en la lectura (el filtro de drenado).
-
-**3. Un bug en un helper sugiere el mismo bug en sus
-hermanos.** Cuando se detecta un patrón problemático
-(por ejemplo, un filtro mal escrito), auditar los
-demás helpers que usan el mismo patrón. En v79b, el
-fix del filtro en `Venta.php` reveló el mismo bug
-en `reparar_arboles.php`.
-
-**4. El orden de las llamadas importa cuando una crea
-contenedores que la otra consume.** Caso v81l:
-`_asignar_duenos_a_soporte` se llamaba antes de
-`_asegurar_niveles_usuario`. El `publico` del soporte
-todavía no existía, y el enlace `dueno → soporte` caía
-al fallback (nodo real del soporte), causando la fuga
-cruzada entre dueños. Fix: reordenar (niveles primero,
-después asignar). Regla: antes de encadenar dos
-operaciones sobre el mismo nodo, verificar cuál crea
-los nodos que la otra consume, y ordenarlas en
-consecuencia.
-
----
-
 ## 6. ANTI-PATRONES
 
 ### 6.1 Enlaces cruzados sin pensar
@@ -928,45 +856,18 @@ usa en producción como red de seguridad.
 
 ### 8.1 Bug del viaje viejo — RESUELTO en v78v
 
-**Estado:** resuelto. Framework 1.5i.8a.
-
-**Síntoma original:** después de una operación de guardado
-del terminal, el viaje viejo del dueño perdía el bit del dueño
-en su `contexto_mascara`. La próxima carga parcial del dueño no
-lo veía.
-
-**Causa raíz:** los IDs numéricos del framework son efímeros.
-El guardado parcial intentaba mapear "ID del framework" ↔ "fila
-de la DB" entre requests, y esa correspondencia se rompía.
-
-**Solución:** cambio de esquema en SQL64 (v1.5i.8a). La DB usa
-`id_fila` (AUTO_INCREMENT, PK) como identidad estable de cada
-nodo, e `id_especial` para el ID especial del framework (NULL
-para numéricos). `adyacente_contexto` referencia sus extremos
-por `idnodo_fila` / `idadyacente_fila`. Mapa estático
-`$_mapa_id_a_fila` relaciona ambos mundos dentro de una request.
-
-**Fixes intentados que no alcanzaron:** v78r (regla de borrado
-de aristas), v78s (unir máscaras). El bug era de esquema, no de
-máscaras. La lección: dos fixes que no alcanzan son la señal de
-parar y hacer un test de diagnóstico en serio.
+> Resuelto en v78v (framework 1.5i.8a). Causa raíz: los IDs
+> numéricos del framework son efímeros; el guardado parcial
+> mapeaba "ID del framework" con "fila de la DB" entre requests.
+> Solución: `id_fila` AUTO_INCREMENT como identidad estable.
+> Detalle completo en `prompts/prompt_historial_seguridad.md` §1.
 
 ### 8.2 Nodos compartidos entre contextos — RESUELTO
 
-**Estado:** resuelto para ventas (v78w-v78z) y cancelaciones
-(v79a con buzón). Rendiciones y liquidaciones solo las crea el
-dueño, no aplica. Ver §9.
-
-**Síntoma:** el terminal cancela una venta y, al volver el
-dueño, desaparecen todas las ventas.
-
-**Causa raíz:** nodo multi-contexto destruido por el guardado
-parcial de un solo contexto. La arista del otro contexto
-quedaba huérfana. Además, al marcar sin conservar `hd`, el
-traversal del árbol del dueño se cortaba.
-
-**Solución:** soft delete coordinado con autoenlace `cancelada`
-y conservación de `hmi`/`hd`/`p` del árbol del dueño. Ver §5.6.
+> Resuelto para ventas (v78w-v78z) y cancelaciones (v79a).
+> Solución: soft delete coordinado con autoenlace `cancelada`
+> y conservación de `hmi`/`hd`/`p` del árbol del dueño. Ver §5.6.
+> Detalle completo en `prompts/prompt_historial_seguridad.md` §2.
 
 ### 8.3 Regla de borrado de aristas
 
@@ -990,108 +891,38 @@ explícito. Hoy no existe; se hace a mano.
 
 ### 8.5 Espejo JS
 
-Alineado a **V1.5i.8c** en V1.5plugin.7b. El espejo JS
-implementa el mismo esquema `id_fila` + `id_especial` + mapa
-estático, y la misma propagación de máscaras a nodos nuevos
-que el PHP (fix v1.5i.8c).
-
-**Nota:** al abrir la extensión por primera vez tras el bump,
-IndexedDB hace upgrade a la versión 2 y borra los almacenes
-viejos. Los datos del plugin se pierden (aceptable: la fuente
-real es MySQL del piloto).
+Alineado a V1.5i.8c en V1.5plugin.7b. Implementa el mismo esquema
+`id_fila` + `id_especial` + mapa estático, y la misma propagación
+de máscaras a nodos nuevos. Al abrir la extensión tras el bump,
+IndexedDB hace upgrade a v2 y borra los almacenes viejos (la
+fuente real es MySQL del piloto).
 
 ### 8.6 Helpers que iteran sobre todos los dueños (B3.3c)
 
-**Reducido a 3 funciones.** Nota sobre el conteo: el texto
-original decía "7" (era un typo: las funciones realmente
-listadas eran 6). De esas 6, se adaptaron 3 en v81h
-(liquidación y rendición). Las 3 restantes siguen
-pendientes.
-
-Las funciones de liquidación y rendición se adaptaron al
-patrón `?string $nombre_dueno`:
-
-- `Venta.php`: `_buscar_venta_por_id` (fallback),
-  `obtener_cancelacion_por_id`.
-- `Pasajero.php`: `obtener_pasajero_por_dni` (rama del
-  historial de ventas).
-
-**Ya adaptadas en v81h:**
-- `Liquidacion.php`: `obtener_liquidacion_por_id(?string
-  $nombre_dueno = null)`. Si viene, navega directo desde
-  `us_<dueño>`. Si no, fallback a recorrer todos los dueños
-  desde la raíz (carga total, compatibilidad con
-  `Impresion.php`).
-- `Rendicion.php`: `obtener_rendicion_por_id(...)` y
-  `aceptar_ajuste_rendicion(...)` con el mismo patrón.
-
-**Consecuencia:** con carga parcial, las 3 restantes
-devuelven null o vacío si el solicitante no tiene `usuarios`
-en memoria (dueño y soporte). Se resuelven cuando aparezca
-dolor real o cuando implementemos iteradores con ID especial.
-
-**Cierre de B3.3c (v1.5piloto.81j-81l).** Las 3 funciones
-pendientes quedaron resueltas:
-
-- `obtener_cancelacion_por_id`: acepta `?string $nombre_dueno`
-  y `?string $nombre_terminal` (v81j).
-- `obtener_pasajero_por_dni`: la rama sin contexto navega
-  `us_<dueño>` directo (v81j). Fix de privacidad: antes
-  iteraba sobre todos los dueños y mezclaba ventas de
-  distintos dueños cuando dos pasajeros compartían DNI.
-- `_buscar_venta_por_id`: fallback defensivo, no aplica en la
-  práctica (todos los llamadores del Enrutador pasan dueño o
-  terminal). Pendiente anotado: `usuarios` como contenedor de
-  nombres, para eliminar el fallback.
-
-Con eso, la Fase B del modelo topológico quedó completa.
-
-**Bug del frontend de ventas.js (v81k).** `ventas.js` no
-mandaba `nombre_dueno` en 4 fetch (`ventas/obtener`,
-`ventas/pagar_cupon`, `ventas/info_cancelacion`,
-`ventas/cancelar`). Mismo patrón que el bug v81i de
-rendiciones/liquidaciones. Nuevo helper
-`_nombre_dueno_para_peticiones_vendidos()` en el frontend.
-
-**Rediseño `soportes` plural (v81l).** El enlace
-`dueno → soporte → publico` singular se reemplazó por un
-contenedor `dueno → soportes → publico_<soporte1>, ...`.
-Causa raíz del fallback al nodo real: en `agregar_usuario`,
-`_asignar_duenos_a_soporte` corría antes de
-`_asegurar_niveles_usuario`, y el `publico` no existía
-todavía. Ver §5.11 lección 4.
-
-**Bug de frontend asociado (v81i).** El backend ya navegaba
-correctamente con `nombre_dueno`, pero el frontend del piloto
-no lo mandaba en `rendiciones/obtener`,
-`rendiciones/aceptar_ajuste` ni `liquidaciones/obtener`. Solo
-fallaba con soporte (dueño y admin lo resolvían por otros
-caminos). Fix en `rendiciones.js` y `liquidaciones.js`. Ver
-§6.12.
+> Cerrado en v81l. Las 3 funciones pendientes (`obtener_cancelacion_por_id`,
+> `obtener_pasajero_por_dni`, `_buscar_venta_por_id` fallback)
+> quedaron resueltas con el patrón `?string $nombre_dueno`. Con eso
+> la Fase B del modelo topológico quedó completa.
+> Detalle completo en `prompts/prompt_historial_seguridad.md` §6.
 
 ### 8.7 Módulos menores sin contexto — CERRADO en v81h
 
-Los cuatro módulos ya están adaptados al patrón `us_<dueño>`:
+> Los cuatro módulos (Empresa, Vehiculo, Liquidacion, Rendicion)
+> están adaptados al patrón `us_<dueño>`. Detalle en
+> `prompts/prompt_historial_seguridad.md` §7.
 
-- `Empresa.php`: adaptado en v76u-v77r.
-- `Vehiculo.php`: adaptado en v77v-v77x.
-- `Liquidacion.php`: adaptado en v81h.
-- `Rendicion.php`: adaptado en v81h.
+### 8.8 Contexto del solicitante
 
-Solo quedan los 4 helpers de §8.6, que son funciones que
-buscan por id y no módulos completos.
+El `nombre_solicitante` se manda por POST y se usa para determinar
+los contextos de carga. Un cliente malicioso podría mandar otro
+nombre para cargar el subgrafo de otro usuario.
 
-### 8.8 Contexto del solicitante viene del cliente
+**Mitigación (v84e):** el enrutador toma `nombre_solicitante` de
+`$_SESSION`, no del POST (para acciones no públicas). Pre-check
+401 en `index.php`. Chequeo de permisos con `_verificar_permiso_dueno`.
 
-El `nombre_solicitante` se manda por POST y se usa para
-determinar los contextos de carga. Un cliente malicioso podría
-mandar otro nombre para cargar el subgrafo de otro usuario.
-
-**Mitigación actual:** `_verificar_permiso_dueno` antes de la
-operación. La verificación de nivel sigue en el enrutador.
-
-**Futuro:** el `nombre_solicitante` debería venir de la sesión
-del servidor.
+**Deuda:** `informe_ventas` con `tipo_ventas=dueno` armado a mano
+por un terminal. Ver §8.11.
 
 ### 8.9 Carga parcial: activa y en producción
 
@@ -1110,306 +941,61 @@ documentadas en `_contextos_para_operacion`:
 Los bugs §1.5 y §1.5.10, que aparecían solo con carga parcial
 activa, están resueltos en el framework 1.5i.8a-c.
 
-### 8.10 Persistencia silenciosa en hostings compartidos (bug §4.6)
+### 8.10 Persistencia silenciosa en hostings compartidos
 
-**Síntoma.** En hostings compartidos (InfinityFree), una
-cancelación desde un terminal respondía `exito: true` pero no
-se persistía. El asiento seguía vendido, la venta aparecía
-en el listado, la cancelación no se veía desde el dueño ni
-desde el terminal. En local, el mismo flujo funcionaba.
+> Resuelto en la saga C.6-C.10 (framework 1.5i.8d-f). Causa raíz
+> múltiple: `CREATE TEMPORARY TABLE` no permitida, `mysqli_report`
+> strict en PHP 8.4, rate limit de conexiones, y `cancelar_venta`
+> no chequeaba `guardar_ambos`. Fixes: singleton de conexión,
+> `mysqli_report(OFF)`, `SELECT 1` en lugar de `ping()`,
+> `IN (...)` directo en lugar de TEMPORARY TABLE.
+> Detalle completo en `prompts/prompt_historial_seguridad.md` §10.
 
-**Causa raíz.** Múltiples capas:
+### 8.11 Seguridad server-side (v84a-g)
 
-1. **`CREATE TEMPORARY TABLE` no permitida.** InfinityFree no
-   le da el privilegio `CREATE TEMPORARY TABLES` al usuario de
-   la DB. `_guardar_con_filtro` la usaba para el DELETE de las
-   filas cargadas y fallaba con "Access denied".
+La seguridad server-side se construyó en tres capas consecutivas
+durante v84a-v84g. Detalle completo en `prompts/plan_actual.md`
+§8.3-8.5.
 
-2. **`mysqli_report` strict activo (PHP 8.4).** Con
-   `MYSQLI_REPORT_STRICT` (default en 8.4), cualquier fallo
-   de mysqli lanza excepción en lugar de devolver `false`. El
-   `@` silencia warnings pero no excepciones. El error de
-   `CREATE TEMPORARY TABLE` subía como excepción y se
-   propagaba hasta `_guardar_con_filtro`, que lo capturaba
-   como un "fallo CREATE TEMPORARY TABLE" (que era el
-   síntoma, no la causa).
+**Capa 1 — Sesión PHP (v84a).** La identidad vive en
+`$_SESSION[prefijo . 'usuario']`, no en `localStorage` del cliente.
+Helpers en `Sesion.php`: `guardar_sesion_php`, `usuario_sesion_actual`,
+`limpiar_sesion_php`, `token_sesion_actual`. El cierre remoto
+(dueño cierra terminal) borra el nodo `sesiones/<token>` del grafo
+pero NO toca `$_SESSION` del que cierra.
 
-3. **Rate limit de conexiones.** El flujo de `cancelar_venta`
-   abría 4-5 conexiones (cargar_parcial + guardar_parcial +
-   refrescos del frontend). InfinityFree limita las conexiones
-   por minuto; la 5ª o 6ª fallaba con "Access denied".
+**Capa 2 — Impresión cerrada (v84b-d).** Las URLs
+`?imprimir=1&tipo=...` corren `_puede_imprimir($usuario, $tipo, $get)`
+antes de cargar el grafo. Sin sesión → 403. Sin permiso → 403.
+`dueno` se infiere de la sesión si no viene. `informe_ventas`
+restringe `tipo_ventas` + `nombre` según rol.
 
-4. **`cancelar_venta` no chequeaba `guardar_ambos`.** Cuando
-   `guardar_parcial` fallaba, `cancelar_venta` igual respondía
-   `exito: true`. La UI decía "venta cancelada" pero la DB no
-   se actualizaba.
+**Capa 3 — POST server-side + token (v84e-g).**
+- `nombre_solicitante` se toma de `$_SESSION`, no del POST
+  (v84e). Pre-check 401 en `index.php` antes de cargar el grafo.
+- Chequeo de token con TTL 30s para acciones no públicas y no
+  polling (v84f). El polling `viajes/estado_asientos` no dispara
+  chequeo: usuario inactivo con la app abierta = 0 hits extra.
+- Chequeo pre-escritura: acciones de escritura verifican el token
+  SIEMPRE (v84g). `guardar_ambos` también chequea (defensa en
+  profundidad para comandos y migraciones).
 
-**Fixes (saga C.6-C.10):**
+**Trade-offs aceptados.** El terminal no se entera del cierre
+remoto hasta que recarga la página. Escrituras tienen ventana 0;
+lecturas tienen ventana 30s.
 
-- C.6: `cancelar_venta` chequea `guardar_ambos`. Si falla,
-  `exito: false`.
-- C.7-C.8: singleton de conexión. Una sola conexión física
-  por request.
-- C.9-C.9b: `mysqli_report(OFF)` + `SELECT 1` en lugar de
-  `ping()`.
-- C.10: sin `CREATE TEMPORARY TABLE`. `IN (...)` directo.
+**Deuda latente.** `informe_ventas` con `tipo_ventas=dueno`
+armado a mano por un terminal no está bloqueado en el backend
+(la UI no lo manda). Endurecer en próxima iteración.
 
-**Lecciones:**
+## 9. PRÓXIMOS PASOS
 
-- **`@` no atrapa excepciones.** Solo warnings. En PHP 8.4,
-  con `mysqli_report` strict, cualquier fallo de mysqli es
-  excepción. Hay que usar `try/catch` o `mysqli_report(OFF)`.
-- **Los errores silenciosos son peores que los ruidosos.**
-  `cancelar_venta` decía "éxito" y el usuario pensaba que
-  funcionaba. Un `try/catch` con `exito: false` es más
-  honesto.
-- **Verificar la causa raíz, no el síntoma.** El primer fix
-  (C.6) apuntó al síntoma (guardar_ambos no chequeado). El
-  error seguía pero cambiaba de línea. Recién con C.10 se
-  resolvió de verdad.
-- **Los hostings compartidos tienen privilegios limitados.**
-  `CREATE TEMPORARY TABLES`, `SET SESSION wait_timeout`,
-  `mysqli_report` no son garantía. Cada uno hay que testearlo
-  en el hosting real.
-
-Ver también: `prompt_framework_iteradores.md` §6.7 y §11.6.
-
-### 8.11 Sesión PHP del lado del servidor (v1.5piloto.84a)
-
-**Problema.** Antes de v84a, la "sesión" vivía en
-`localStorage.token_sesion` (cliente) más un nodo
-`sesiones/<token>` en el grafo de credenciales. El
-`nombre_solicitante` que mandaba el cliente era la
-identidad que el backend aceptaba, sin validación
-server-side. Cualquiera podía hacer POST como cualquier
-usuario. Las URLs `?imprimir=1&tipo=...` no validaban
-sesión ni permisos.
-
-**Solución.** La cookie PHPSESSID ya existía (por
-`session_start()` en `index.php`), solo estaba vacía.
-La Fase 1 la usa como punto de verdad server-side:
-
-- Login: `guardar_sesion_php($usuario)` guarda la
-  identidad en `$_SESSION[prefijo . 'usuario']`.
-- Rehidratación: `sesiones/validar` rehidrata al recargar.
-- Logout local: `sesiones/cerrar` limpia `$_SESSION`
-  (cuando el token cerrado es el propio).
-- Cierre remoto: `sesiones/cerrar` NO toca `$_SESSION`
-  del solicitante (cuando el token cerrado es de otro).
-
-**Diseño del cierre remoto.** El token en el grafo sigue
-siendo la fuente de verdad para invalidar sesiones
-remotamente. Cuando el dueño cierra la sesión de un
-terminal:
-
-1. El backend borra el nodo `sesiones/<token_term>` del
-   grafo.
-2. NO toca `$_SESSION` del dueño (porque
-   `token_sesion_actual() != token_term`).
-3. El terminal se entera en el próximo page load:
-   `sesiones/validar` falla → `limpiar_sesion_php()` →
-   JS pide login.
-
-**Trade-off.** El terminal no se entera del cierre hasta
-que recargue la página. En la práctica, un terminal
-vendiendo no recarga, así que "sigue funcionando" hasta
-el próximo page load. Se puede endurecer en Fase 2/3.
-
-**Helpers nuevos** en `Sesion.php`: `guardar_sesion_php`,
-`usuario_sesion_actual`, `limpiar_sesion_php`,
-`token_sesion_actual`. Todos leen el prefijo de
-`Entorno::prefijo_sesion()`.
-
-**No se tocó `aplicacion.js`.** La cookie PHPSESSID
-viaja sola en cada `fetch` a `index.php` y en cada
-`window.open`.
-
-**No se introdujo carga ni guardado total nuevo.**
-`guardar_sesion_php` escribe en memoria. `sesiones/validar`
-sigue haciendo la misma carga total que antes.
-
-Ver `prompts/plan_actual.md` §8 para el plan completo
-(Fases 2, 3 y 4).
-
-### 8.12 Impresión cerrada (v1.5piloto.84b-v84d)
-
-**Problema.** Antes de v84b, las URLs `?imprimir=1&tipo=...`
-no validaban sesión ni permisos. Cualquiera con la URL veía
-datos de pasajeros (DNI, teléfonos, domicilios), montos,
-cancelaciones, etc. El plan de impresión era "la punta del
-iceberg" de un agujero mayor (POST confía en
-`nombre_solicitante` del cliente). Fase 2 cierra la punta;
-Fase 3 cierra la base.
-
-**Solución (v84b-v84d).** El bloque `?imprimir=1` corre un
-pre-check antes de cargar el grafo:
-
-1. Lee `usuario_sesion_actual()`. Sin sesión → 403.
-2. `_puede_imprimir($usuario, $tipo, $get)` valida tipo vs
-   nivel. Sin permiso → 403.
-3. Infiere `$_GET['dueno']` desde la sesión si no viene
-   (dueño → él mismo; terminal → su dueño).
-4. Recién ahí `_contextos_para_operacion` arma el contexto
-   parcial y se carga el grafo.
-
-**`_contextos_para_operacion` Caso 2.** Ya no devuelve
-`null` (carga total). Devuelve `['us_<dueno>']` (o
-`['us_<sesion>']` si no hay `dueno`). Carga siempre
-parcial.
-
-**Reglas de `_puede_imprimir`:**
-- Admin / soporte: cualquier tipo.
-- Dueño: los tipos de su subgrafo (`pasajes`, `cupon`,
-  `pasaje_reserva`, `pasajes_actualizados`,
-  `informe_ventas`, `informe_rendicion`,
-  `informe_liquidacion`, `informe_cancelacion`,
-  `croquis_micro`, `planilla_pasajeros_micro`,
-  `declaracion_jurada`).
-- Terminal: los tipos de su compartido (`pasajes`, `cupon`,
-  `pasaje_reserva`, `pasajes_actualizados`,
-  `informe_cancelacion`, `informe_ventas`,
-  `croquis_micro`, `planilla_pasajeros_micro`,
-  `declaracion_jurada`).
-
-**Caso especial `informe_ventas`.** El usuario puede pedir
-dos cosas distintas (`tipo_ventas=dueno` para ver todas las
-ventas del dueño, o `tipo_ventas=terminal` para ver solo
-las de una terminal). Se restringe el `nombre`:
-- Dueño: `tipo_ventas=dueno` → `nombre == dueño_sesion`.
-  `tipo_ventas=terminal` → permitido (el contexto filtra
-  si la terminal no es suya).
-- Terminal: `tipo_ventas=terminal` → `nombre == terminal_sesion`.
-  `tipo_ventas=dueno` → `nombre == dueno_sesion`.
-  Otros → 403.
-
-**Comportamiento del botón "Informe" del terminal.** En la
-práctica el terminal solo ve sus propias ventas porque el
-frontend manda `tipo_ventas=terminal`. **Deuda latente**:
-si alguien construye la URL a mano con
-`tipo_ventas=dueno&nombre=<su_dueno>`, el backend lo
-permite y el informe muestra TODAS las ventas del dueño.
-Nadie lo explota hoy porque la UI no lo manda. Endurecer en
-próxima iteración (restringir `informe_ventas` a
-`tipo_ventas=terminal` para terminal, o filtrar en
-`imprimir_informe_ventas`).
-
-**Trade-off del cierre remoto + impresión.** Si el dueño
-cierra la sesión de un terminal y el terminal intenta
-imprimir sin recargar la página, el pre-check pasa (el
-token sigue en `$_SESSION`) y la impresión funciona. Es el
-mismo trade-off de Fase 1 (el terminal se entera del
-cierre recién al recargar). Se endurece en Fase 3 con
-chequeo del token contra el grafo.
-
-**Sin cambios en `Impresion.php`, `aplicacion.js`, ni en
-las URLs del frontend.**
-
-Ver `prompts/plan_actual.md` §8.3 para el detalle completo.
-
-### 8.13 Chequeo server-side y pre-escritura (v84e-v84g)
-
-**Problema.** Hasta v84d, el enrutador confiaba en el
-`nombre_solicitante` del POST, y el cierre remoto de
-sesión (dueño cierra terminal) no se detectaba hasta el
-próximo page load. La ventana entre el cierre y la
-detección podía ser de horas si el terminal quedaba
-abierto.
-
-**Solución en tres capas.**
-
-**Capa 1 — POST valida sesión server-side (v84e).**
-- `_es_accion_publica(accion)`: `autenticar/verificar`,
-  `administrador/verificar`, `sesiones/validar`,
-  `entorno/info`. El resto requiere sesión.
-- `enrutar_peticion_post`: para acciones no públicas, el
-  `nombre_solicitante` se toma de `$_SESSION`, no del POST.
-- `index.php`: pre-check 401 antes de cargar el grafo. Sin
-  sesión → 401 sin cargar.
-- Leak latente cerrado: el terminal ya no puede imprimir
-  `informe_ventas` con `tipo_ventas=dueno`. Solo
-  `tipo_ventas=terminal` con `nombre` == terminal de sesión.
-
-**Capa 2 — chequeo de token con TTL 30s (v84f).**
-- `_es_accion_polling(accion)`: `viajes/estado_asientos`.
-  El polling del sistema no cuenta como actividad ni
-  dispara chequeo.
-- En `enrutar_peticion_post`, para acciones no públicas y
-  no polling, si `ultima_validacion_token > 30s`, verificar
-  el token contra el grafo. Si falla, 401.
-- **La sesión NO se cierra por inactividad.** Vive hasta
-  logout local, cierre remoto, o si el token dejó de estar
-  en el grafo.
-- Usuario inactivo con la app abierta (solo polling) = 0
-  hits extra al hosting.
-- Usuario activo: chequeo cada 30s como máximo.
-
-**Capa 3 — chequeo pre-escritura (v84g).**
-- `_es_accion_escritura(accion)`: lista blanca de acciones
-  que modifican el grafo. `sesiones/cerrar` queda fuera
-  (ya valida `_puede_cerrar_sesion`).
-- Para acciones de escritura, verificar el token SIEMPRE,
-  sin importar el TTL. Cierra la ventana entre el cierre
-  remoto y la próxima detección para escrituras.
-- `guardar_ambos` también chequea el token antes de
-  guardar (defensa en profundidad para flujos que no pasan
-  por el enrutador: comandos, migraciones). Sin sesión no
-  chequea (bootstrap, migraciones CLI).
-
-**Trade-offs aceptados.**
-- El polling no dispara chequeo: usuario inactivo con la
-  app abierta = 0 hits. Bien para hostings con límite de
-  hits.
-- Escrituras tienen ventana 0: cualquier click que
-  modifique el grafo detecta el cierre remoto.
-- Lecturas tienen ventana 30s: molesto pero tolerable
-  (leer sin token no es grave).
-
-**Lo que NO se cierra.**
-- Fase 4 (tercer grafo de identidad + HMAC): riesgosa,
-  diferida. La app en producción anda bien, no es momento
-  de migrar.
-
-Ver `prompts/plan_actual.md` §8.4-8.4c y §8.5 para el
-detalle completo.
-
----
-
-## 9. PRÓXIMOS PASOS: REPLICAR EL PATRÓN
-
-Los tres bugs encadenados que resolvimos en ventas pueden
-aparecer en los otros árboles. Hay que revisarlos uno por uno:
-
-### 9.1 Rendiciones — no aplica
-
-Solo el dueño las crea. El contenedor vive en
-`us_dueno/rendiciones`. No es alcanzable desde ningún
-compartido. No tiene el problema de nodos multi-contexto. Los
-listados y detalles funcionan con carga parcial desde v81h.
-
-### 9.2 Liquidaciones — no aplica
-
-Igual que rendiciones. Solo el dueño.
-
-### 9.3 Cancelaciones — resuelto en v79a (buzón)
-
-Pueden crearse desde el dueño o desde un terminal. Se resolvió
-con el mismo patrón que las ventas: **inserción diferida con
-buzón**. El terminal deposita la cancelación en
-`compartido_con_us_termX/pendientes_cancelaciones`; el dueño
-lo drena en su próxima carga. Ver §5.8.
-
-### 9.4 Regla general a aplicar en cada caso
-
-1. Si un nodo es referenciado por más de un contexto, **no
-   destruirlo** desde el contexto parcial. Usar soft delete
-   (autoenlace tipo `cancelada`) y que lo destruya quien tenga
-   la vista completa.
-2. Al marcar, **conservar los enlaces del árbol**
-   (`hmi`/`hd`/`p`) del contexto que sí lo verá.
-3. Después de tocar un contenedor de árbol, correr
-   `?reparar_arboles=1` como red de seguridad.
-
----
+El patrón de soft delete coordinado + buzón diferido está aplicado
+en **ventas** y **cancelaciones**. Rendiciones y liquidaciones no
+aplican (solo las crea el dueño). Si aparece un árbol nuevo donde
+un terminal pueda agregar nodos a un contenedor alcanzable desde
+ambos contextos, aplicar el patrón de §5.8 (buzón) + §5.6 (soft
+delete). Ver §5.9 para la regla de detección.
 
 ## 10. CHECKLIST PARA NUEVOS FLUJOS
 
