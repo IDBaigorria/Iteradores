@@ -42,6 +42,7 @@ El detalle vive en los otros prompts. No duplica.
 - `prompt_seguridad.md` recortado: bugs resueltos y lecciones movidos a `prompts/prompt_historial_seguridad.md`; §8.11-8.13 comprimidos en "Seguridad server-side"; header actualizado a v84v (v84w).
 - `migraciones.md` documenta A.1 (`migrar_a_identidad`) en nueva §6.2 "Migración a identidad"; §6 renombrada a "Migraciones especiales y reparaciones"; §7 con excepción de `nombre_solicitante`; entrada v84j en §8 (v84x).
 - Estructura de nodos extraída de `aplicacion_POST.php` a `prompts/prompt_estructura_nodos.md`. Docblock del archivo reducido de ~1500 a ~40 líneas. Sistema de "Volver" movido a `prompt_piloto.md §6.6`; notas A.1-A.3a referenciadas a `plan_actual.md §8.5`; apéndice con grafo identidad + `indices` (v84y).
+- `prompt_estructura_nodos.md` reorganizado con headers `## 1..5`: Grafos/Persistencia/Raíces, Modelo topológico (movido arriba), Nodos por tipo, Autenticación, Apéndice. 8 fixes de formato (líneas en blanco, referencias colgadas, tabla rota del Nodo Venta Persistente) (v84z).
 - Prompt del framework dividido: historial movido a `prompts/prompt_historial_iteradores.md` (v84q/84r).
 - §11.4 del prompt del framework recortada: DDL y evolución de esquema movidos al historial (v84s).
 

@@ -31,40 +31,7 @@
 > - "Sección eliminada del docblock viejo" → preservada en el
 >   historial de git de este archivo.
 
-## Estructura de nodos actual (v1.5piloto.82d)
-
-### Modelo de dos capas: viejo + nuevo coexisten
-
-> **Resumen.** Los datos del usuario cuelgan de contenedores por
-> nivel de exposición (`publico`, `privado`,
-> `compartido_con_<terminal>`). El modelo viejo (enlaces directos
-> al nodo usuario) sigue existiendo como espejo de los MISMOS
-> nodos físicos. El detalle completo está en "Modelo topológico"
-> al final de este documento.
-### Nodos raíz especiales
-
-- `"usuarios"` (nodo especial)
-  Contiene a todos los usuarios del sistema. Cada enlace saliente tiene como
-  nombre el **nombre de usuario** (string) y apunta al nodo del usuario.
-
-- `"sesiones"` (nodo especial)
-  Contiene las sesiones activas. Cada enlace saliente tiene como nombre el
-  **token de sesión** (string) y apunta al nodo de sesión.
-
-- `"aplicacion"` (nodo especial, v76n)
-  Metadata de la aplicación. Contiene el contenedor `migraciones`.
-  Cada migración aplicada deja un enlace testigo autoreferente
-  (`migraciones/<id>` → `migraciones`), idempotente y auto-detectable
-  desde la pestaña Grafo.
-
-- `"us_<nombre>"` (nodo especial por usuario, Fase A, v76k)
-  Cada usuario es un nodo con ID especial `us_<nombre>`. Es la raíz del
-  subgrafo del usuario. Los enlaces `dueno` (terminal), `soporte` (dueño)
-  y `duenos` (soporte) van en la raíz del usuario, no en un contenedor.
-  Ver Nodo Usuario.
-
-Ya no existe un nodo especial `"pasajeros"`. Los pasajeros ahora se almacenan
-en un contenedor `pasajeros` que cuelga del nodo usuario dueño (ver Nodo Usuario).
+## 1. Grafos, persistencia y nodos raíz
 
 ### Grafos separados (v1.5piloto.69)
 
@@ -95,16 +62,254 @@ creció (varias terminales, vehículos, ventas). El respaldo en
 formatos alternativos (JSON, XML) pasa a ser una acción manual del
 admin, a implementar en el rediseño del panel.
 
+### Nodos raíz especiales
+
+- `"usuarios"` (nodo especial)
+  Contiene a todos los usuarios del sistema. Cada enlace saliente tiene como
+  nombre el **nombre de usuario** (string) y apunta al nodo del usuario.
+
+- `"sesiones"` (nodo especial)
+  Contiene las sesiones activas. Cada enlace saliente tiene como nombre el
+  **token de sesión** (string) y apunta al nodo de sesión.
+
+- `"aplicacion"` (nodo especial, v76n)
+  Metadata de la aplicación. Contiene el contenedor `migraciones`.
+  Cada migración aplicada deja un enlace testigo autoreferente
+  (`migraciones/<id>` → `migraciones`), idempotente y auto-detectable
+  desde la pestaña Grafo.
+
+- `"us_<nombre>"` (nodo especial por usuario, Fase A, v76k)
+  Cada usuario es un nodo con ID especial `us_<nombre>`. Es la raíz del
+  subgrafo del usuario. Los enlaces `dueno` (terminal), `soporte` (dueño)
+  y `duenos` (soporte) van en la raíz del usuario, no en un contenedor.
+  Ver Nodo Usuario.
+
+Ya no existe un nodo especial `"pasajeros"`. Los pasajeros ahora se almacenan
+en un contenedor `pasajeros` que cuelga del nodo usuario dueño (ver Nodo Usuario).
+
+## 2. Modelo topológico
+
+### Modelo de dos capas: viejo + nuevo coexisten
+
+> **Resumen.** Los datos del usuario cuelgan de contenedores por
+> nivel de exposición (`publico`, `privado`,
+> `compartido_con_<terminal>`). El modelo viejo (enlaces directos
+> al nodo usuario) sigue existiendo como espejo de los MISMOS
+> nodos físicos. El detalle completo está en "Modelo topológico"
+> al final de este documento.
+**Estado:** implementado y con carga parcial activa. Fases B1
+(contenedores `publico`/`privado`), B2.1 (compartidos por terminal),
+B2.2 (contexto opcional), B2.3 (árboles paralelos + repuntado), B2.4
+(sincronización al vuelo) y B3 (aislación de usuarios) aplicadas.
+La carga parcial (Etapa 1c del plan) está activa: cada operación del
+terminal carga solo su compartido; el dueño su propio subgrafo; el
+admin todo (gracias al enlace `us_Administrador → usuarios`).
+
+**Cambios de la v78f/v78m:**
+- `us_Administrador → usuarios`: enlace creado en v78f para que el
+  admin cargue todos los usuarios desde su propio contexto.
+- `dueno → soporte → publico`: el enlace `soporte` del dueño apunta
+  al `publico` del soporte (no al nodo real), para evitar fuga cruzada.
+- Carga parcial: index.php decide entre `cargar`/`cargar_parcial`
+  según los contextos devueltos por `_contextos_para_operacion`
+  (Enrutador). `guardar_ambos` detecta grafo parcial y llama a
+  `guardar_parcial` con los contextos cargados.
+- Persistencia en SQL64 (bitmask de contextos, 3 tablas nuevas:
+  nodo_contexto, adyacente_contexto, contexto).
+
+**Flujo de carga parcial (v78g-v78s):**
+
+1. `index.php` lee `$_POST['accion']` y `$_POST['nombre_solicitante']`,
+   y llama a `_contextos_para_operacion($accion, $sol, $_GET)`.
+2. La función devuelve:
+   - `null` → carga total (`Controlador::cargar`).
+   - `['us_<sol>']` → carga parcial (`Controlador::cargar_parcial`).
+3. Excepciones que cargan total: acciones de gestión de usuarios
+   (`administrador/agregar_usuario`, `dueno/agregar_terminal`,
+   etc.) y los informes imprimibles que usan helpers de B3.3c
+   (`informe_cancelacion`, `informe_liquidacion`,
+   `informe_rendicion`).
+4. `guardar_ambos` consulta `Controlador::contextos_cargados()`:
+   si está vacío, `guardar`; si no, `guardar_parcial`.
+
+**Bug §1.5 (viaje viejo que desaparecía): RESUELTO en
+framework 1.5i.8a (v1.5piloto.78v).** Causa raíz: los IDs
+numéricos del framework son efímeros; el guardado parcial
+no puede mapear "ID del framework" ↔ "fila de la DB" entre
+requests. Solución: `id_fila` (BIGINT AUTO_INCREMENT, PK)
+en `nodo_contexto` como identidad estable, `id_especial`
+para el ID especial del framework (NULL para numéricos).
+`adyacente_contexto` referencia sus extremos por
+`idnodo_fila`/`idadyacente_fila`. Mapa estático
+`$_mapa_id_a_fila` relaciona ambos mundos dentro de una
+request. El DELETE parcial borra solo aristas cuyos DOS
+extremos están entre las filas cargadas. Ver
+`plan_actual.md` §1.5 para el detalle completo.
+
+**Bug §1.5.15 (botón limpiar viajes rompía compartidos):
+RESUELTO en v79j.** El botón "Limpiar viajes de prueba"
+destruía los viajes sin llamar a
+`_desincronizar_viaje_de_compartidos`. Los compartidos
+quedaban con aristas colgadas y el BFS del terminal se
+rompía en la próxima carga. Fix: desincronizar antes de
+destruir; helper `reparar_compartidos_viajes_dueno` desde
+`?reparar_topologia=1` para recuperar. Ver `plan_actual.md`
+§1.5.15.
+
+**Reparación topológica (v78n, v78r):** `?reparar_topologia=1`
+repara enlaces faltantes en el grafo (compartidos, viajes,
+empresas, pasajeros). Idempotente. Solo agrega enlaces, nunca
+borra. Se usa para recuperar el estado después de bugs de
+guardado parcial.
+
+### Idea general
+
+Cada usuario (`us_<nombre>`) deja de tener sus datos
+colgando directamente de la raíz. En su lugar, cuelgan
+varios contenedores, uno por cada nivel de exposición.
+
+Ejemplo del dueño:
+
+```
+us_dueno1
+├── publico                       (dato = "dueno1")
+│   ├── nivel → "dueno"
+│   ├── nombre_real → "..."
+│   └── email → "..."
+├── privado
+│   ├── efectivo, banco
+│   ├── terminales, empresas, viajes, pasajeros
+│   ├── ventas, rendiciones, liquidaciones, cancelaciones
+│   └── ...
+├── compartido_con_us_term1       (uno por cada terminal autorizado)
+│   ├── viajes         (solo los autorizados a term1)
+│   ├── empresas       (solo las que usa term1)
+│   ├── terminales     (solo term1 a sí mismo)
+│   └── ventas         (solo las ventas de term1)
+└── compartido_con_us_term2
+    └── ...
+```
+
+Y desde el lado del terminal:
+
+```
+us_term1
+├── publico                       (dato = "term1")
+│   ├── nivel → "terminal"
+│   ├── nombre_real → "..."
+│   └── email → "..."
+├── privado
+│   ├── efectivo, banco
+│   ├── ventas         (solo las propias)
+│   └── venta_actual   (la venta en curso)
+└── compartido_con_dueno
+    ├── dueno → us_dueno1/compartido_con_us_term1
+    └── empresas → { empresa1 → ... }
+```
+
+Los enlaces "de permiso" (como `dueno` en el terminal
+o `soporte` en el dueño) van directamente en la raíz
+del usuario, no en un contenedor.
+
+### Principio de seguridad
+
+La seguridad emerge de la topología. Un usuario no
+puede acceder a un nodo si no hay un camino desde su
+raíz hasta ese nodo. Si el terminal no tiene un enlace
+al `privado` del dueño, no lo puede alcanzar, aunque
+el grafo se cargue completo.
+
+### Qué va en cada contenedor
+
+**Dueño (`us_duenoX`):**
+
+| Contenedor | Contenido |
+|---|---|
+| `publico` | `nivel`, `nombre_real`, `email`. Dato = nombre de usuario. |
+| `privado` | `efectivo`, `banco`, `terminales`, `empresas`, `viajes`, `pasajeros`, `ventas`, `rendiciones`, `liquidaciones`, `cancelaciones`. |
+| `compartido_con_us_term1` | `viajes` (autorizados), `empresas` (usadas), `terminales` (solo term1), `ventas` (de term1). |
+| ... | uno por cada terminal autorizado. |
+| `soporte` | enlace directo en la raíz, si tiene soporte asignado. |
+
+**Terminal (`us_termX`):**
+
+| Contenedor | Contenido |
+|---|---|
+| `publico` | `nivel`, `nombre_real`, `email`. Dato = nombre de usuario. |
+| `privado` | `efectivo`, `banco`, `ventas` (propias), `venta_actual`. |
+| `compartido_con_dueno` | `dueno` (→ `us_duenoY/compartido_con_us_termX`), `empresas` (las que necesita para vender). |
+
+**Soporte (`us_soporteX`):**
+
+Sin cambios estructurales por ahora. Los soportes
+acceden por código (con `_verificar_permiso_dueno`),
+no por topología.
+
+**Admin (`us_admin`):**
+
+Sin cambios. Acceso total por código.
+
+### Notas de diseño
+
+- **Los contenedores son directos**, no cuelgan de un
+  contenedor intermedio `niveles`. Los niveles son la
+  estructura principal del usuario.
+- **Un contenedor por terminal**: como el dueño autoriza
+  terminales por viaje, no alcanza un único
+  `compartido_con_terminales`. Cada terminal tiene su
+  propio contenedor de compartición.
+- **Ventas y cupones**: la venta vive en
+  `us_dueno1/privado/ventas`. También hay una referencia
+  desde `us_term1/privado/ventas` (solo las ventas
+  propias). La venta tiene dos referencias entrantes;
+  la destrucción debe desenlazar de ambas.
+- **`usuarios` apunta al `publico`**: el nodo `usuarios`
+  es un índice. Cada enlace `usuarios → <nombre>` apunta
+  al contenedor `publico` del usuario. Así
+  `listar_usuarios` puede leer el dato y los datos
+  públicos sin cargar el subárbol privado.
+- **`terminales_autorizadas` de un viaje no cambia
+  internamente.** Sigue siendo un contenedor con un
+  TerminalViaje por terminal. Lo que cambia es cómo se
+  llega al viaje: desde el dueño por `privado/viajes`,
+  desde el terminal por `compartido_con_dueno/dueno/viajes`.
+
+### Plan de migración
+
+Por fases, con la aplicación funcionando entre cada una:
+
+1. **Fase B1**: crear `publico` y `privado` en cada
+   usuario. Mover los datos existentes. `usuarios`
+   apunta al `publico`. Los `compartido_con_X` todavía
+   no existen. Los terminales siguen accediendo como hoy.
+2. **Fase B2**: crear los `compartido_con_X` de cada
+   dueño (uno por terminal autorizado) y reescribir los
+   enlaces desde los terminales.
+3. **Fase B3**: eliminar los accesos viejos.
+
+Cada fase es una tanda, con migración idempotente y
+verificación en local antes de producción. Ver `plan_actual.md`.
+
+> **Nota de versión (v82d).** El arco de cancelaciones en
+> compartidos + persistencia robusta (v81t-82d) está resumido en
+> `plan_actual.md` §8.10 y en `prompt_historial_piloto.md`. Las
+> entradas A.1, A.2, A.2b y A.3a están en `plan_actual.md` §8.5.
+
+---
+
+## 3. Nodos por tipo
+
 ### Nodo Usuario (dato del nodo: nombre de usuario)
 
 Cada usuario es un nodo con ID especial `us_<nombre>` (Fase A,
 v76k). Desde la Fase B1 (v76m), los datos del usuario NO cuelgan
 directamente del nodo usuario: cuelgan de contenedores por nivel
-de exposición. Ver "Modelo topológico" al final del docblock.
+de exposición. Ver "Modelo topológico" al final de este documento.
 
 > **Modelo viejo + modelo nuevo coexisten.** Los enlaces viejos y
 > los nuevos apuntan a los MISMOS nodos físicos. El detalle está
 > en "Modelo topológico" al final de este documento.
+
 #### Enlaces en la raíz del nodo usuario
 
 | Enlace               | Nodo destino y dato esperado                                                                |
@@ -206,6 +411,7 @@ el nombre de usuario (clave del enlace en la raíz `usuarios`).
 > (docblock anterior a las Fases B1-B3) fue eliminado de este
 > documento. La versión histórica está en el historial de git
 > de `aplicacion_POST.php`.
+
 ### Nodo Compartido `compartido_con_<terminal>` (en el dueño)
 
 Fase B2.1 (v76q) + B2.3 (v76v-v77f) + B2.4 (v77q). Es un nodo
@@ -226,7 +432,7 @@ compartido y usen nombres parametrizados de árbol.
 | `ventas`          | Nodo contenedor. Árbol `hmi_<term>`/`hd_<term>`/`p_<term>` (parametrizado). Solo las ventas hechas por esta terminal. |
 | `cancelaciones`   | Nodo contenedor. Árbol parametrizado. Solo las cancelaciones de esta terminal.               |
 | `pasajeros`       | Nodo contenedor. **Alias** al `pasajeros` del dueño (mismo nodo físico). Los pasajeros son compartidos. |
-| `pendientes_ventas` | Nodo contenedor (opcional). Buzón. Ver "Buzones" abajo.                                   |
+| `pendientes_ventas` | Nodo contenedor (opcional). Buzón. Ver buzones en la sección de árboles paralelos, más abajo.                                   |
 | `pendientes_cancelaciones` | Nodo contenedor (opcional). Buzón.                                                 |
 
 **Nota (no tiene enlace al nodo real del dueño).** Si lo tuviera,
@@ -628,10 +834,10 @@ Tiene la misma estructura que un Nodo Vehículo original:
   | `cuotas_restantes`| Nodo con dato string numérico: cuotas que faltan pagar.           |
   | `comprador`       | Enlace al nodo pasajero (o un nodo con datos del comprador).      |
   | `asientos`        | Nodo cabeza de lista enlazada (no circular) de asientos-en-venta persistente. |
-  |                   | └─ Enlace `primer` → primer nodo asiento-en-venta persistente.
-| `cupones`         | Nodo contenedor con dato vacío. Es el "padre" de los cupones.
-|                   | └─ Cada cupón es un hijo, enlazados con la estructura de árbol
-|                   |    (`hmi`/`hd`/`p`) de miscelaneas/Arbol.php. Ver Nodo Cupón.    |
+  |                   | └─ Enlace `primer` → primer nodo asiento-en-venta persistente. |
+  | `cupones`         | Nodo contenedor con dato vacío. Es el "padre" de los cupones. |
+  |                   | └─ Cada cupón es un hijo, enlazados con la estructura de árbol |
+  |                   |    (`hmi`/`hd`/`p`) de miscelaneas/Arbol.php. Ver Nodo Cupón. |
 
 **Nota (cuotas):** A partir de v1.5piloto.32, el rango de cuotas ya no está fijo
 en 1-3 para efectivo y 1 para transferencia. Se resuelve al confirmar la venta
@@ -829,7 +1035,9 @@ dueño puede marcar cada ajuste como aceptado con la subacción
 | `usuario`   | Nodo con dato string: nombre de usuario autenticado.  |
 | `creado_en` | Nodo con dato string: timestamp Unix (segundos).      |
 
-## Flujo de autenticación y administración
+## 4. Autenticación
+
+### Flujo de autenticación y administración
 
 - `autenticar_por_codigo($codigo)`: busca usuario por `codigo_hash` (password_verify);
   si existe, crea sesión y devuelve token.
@@ -851,209 +1059,7 @@ el tiempo de respuesta se mantiene similar usando `Conf::HASH_DUMMY_AUTENTICACIO
 - Panel de administración usa `listar_usuarios()`, `listar_sesiones()` y
   `listar_duenos()` para mostrar y gestionar datos.
 
-## Modelo topológico: contenedores por nivel de exposición (v1.5piloto.78m)
-
-**Estado:** implementado y con carga parcial activa. Fases B1
-(contenedores `publico`/`privado`), B2.1 (compartidos por terminal),
-B2.2 (contexto opcional), B2.3 (árboles paralelos + repuntado), B2.4
-(sincronización al vuelo) y B3 (aislación de usuarios) aplicadas.
-La carga parcial (Etapa 1c del plan) está activa: cada operación del
-terminal carga solo su compartido; el dueño su propio subgrafo; el
-admin todo (gracias al enlace `us_Administrador → usuarios`).
-
-**Cambios de la v78f/v78m:**
-- `us_Administrador → usuarios`: enlace creado en v78f para que el
-  admin cargue todos los usuarios desde su propio contexto.
-- `dueno → soporte → publico`: el enlace `soporte` del dueño apunta
-  al `publico` del soporte (no al nodo real), para evitar fuga cruzada.
-- Carga parcial: index.php decide entre `cargar`/`cargar_parcial`
-  según los contextos devueltos por `_contextos_para_operacion`
-  (Enrutador). `guardar_ambos` detecta grafo parcial y llama a
-  `guardar_parcial` con los contextos cargados.
-- Persistencia en SQL64 (bitmask de contextos, 3 tablas nuevas:
-  nodo_contexto, adyacente_contexto, contexto).
-
-**Flujo de carga parcial (v78g-v78s):**
-
-1. `index.php` lee `$_POST['accion']` y `$_POST['nombre_solicitante']`,
-   y llama a `_contextos_para_operacion($accion, $sol, $_GET)`.
-2. La función devuelve:
-   - `null` → carga total (`Controlador::cargar`).
-   - `['us_<sol>']` → carga parcial (`Controlador::cargar_parcial`).
-3. Excepciones que cargan total: acciones de gestión de usuarios
-   (`administrador/agregar_usuario`, `dueno/agregar_terminal`,
-   etc.) y los informes imprimibles que usan helpers de B3.3c
-   (`informe_cancelacion`, `informe_liquidacion`,
-   `informe_rendicion`).
-4. `guardar_ambos` consulta `Controlador::contextos_cargados()`:
-   si está vacío, `guardar`; si no, `guardar_parcial`.
-
-**Bug §1.5 (viaje viejo que desaparecía): RESUELTO en
-framework 1.5i.8a (v1.5piloto.78v).** Causa raíz: los IDs
-numéricos del framework son efímeros; el guardado parcial
-no puede mapear "ID del framework" ↔ "fila de la DB" entre
-requests. Solución: `id_fila` (BIGINT AUTO_INCREMENT, PK)
-en `nodo_contexto` como identidad estable, `id_especial`
-para el ID especial del framework (NULL para numéricos).
-`adyacente_contexto` referencia sus extremos por
-`idnodo_fila`/`idadyacente_fila`. Mapa estático
-`$_mapa_id_a_fila` relaciona ambos mundos dentro de una
-request. El DELETE parcial borra solo aristas cuyos DOS
-extremos están entre las filas cargadas. Ver
-`plan_actual.md` §1.5 para el detalle completo.
-
-**Bug §1.5.15 (botón limpiar viajes rompía compartidos):
-RESUELTO en v79j.** El botón "Limpiar viajes de prueba"
-destruía los viajes sin llamar a
-`_desincronizar_viaje_de_compartidos`. Los compartidos
-quedaban con aristas colgadas y el BFS del terminal se
-rompía en la próxima carga. Fix: desincronizar antes de
-destruir; helper `reparar_compartidos_viajes_dueno` desde
-`?reparar_topologia=1` para recuperar. Ver `plan_actual.md`
-§1.5.15.
-
-**Reparación topológica (v78n, v78r):** `?reparar_topologia=1`
-repara enlaces faltantes en el grafo (compartidos, viajes,
-empresas, pasajeros). Idempotente. Solo agrega enlaces, nunca
-borra. Se usa para recuperar el estado después de bugs de
-guardado parcial.
-
-### Idea general
-
-Cada usuario (`us_<nombre>`) deja de tener sus datos
-colgando directamente de la raíz. En su lugar, cuelgan
-varios contenedores, uno por cada nivel de exposición.
-
-Ejemplo del dueño:
-
-```
-us_dueno1
-├── publico                       (dato = "dueno1")
-│   ├── nivel → "dueno"
-│   ├── nombre_real → "..."
-│   └── email → "..."
-├── privado
-│   ├── efectivo, banco
-│   ├── terminales, empresas, viajes, pasajeros
-│   ├── ventas, rendiciones, liquidaciones, cancelaciones
-│   └── ...
-├── compartido_con_us_term1       (uno por cada terminal autorizado)
-│   ├── viajes         (solo los autorizados a term1)
-│   ├── empresas       (solo las que usa term1)
-│   ├── terminales     (solo term1 a sí mismo)
-│   └── ventas         (solo las ventas de term1)
-└── compartido_con_us_term2
-    └── ...
-```
-
-Y desde el lado del terminal:
-
-```
-us_term1
-├── publico                       (dato = "term1")
-│   ├── nivel → "terminal"
-│   ├── nombre_real → "..."
-│   └── email → "..."
-├── privado
-│   ├── efectivo, banco
-│   ├── ventas         (solo las propias)
-│   └── venta_actual   (la venta en curso)
-└── compartido_con_dueno
-    ├── dueno → us_dueno1/compartido_con_us_term1
-    └── empresas → { empresa1 → ... }
-```
-
-Los enlaces "de permiso" (como `dueno` en el terminal
-o `soporte` en el dueño) van directamente en la raíz
-del usuario, no en un contenedor.
-
-### Principio de seguridad
-
-La seguridad emerge de la topología. Un usuario no
-puede acceder a un nodo si no hay un camino desde su
-raíz hasta ese nodo. Si el terminal no tiene un enlace
-al `privado` del dueño, no lo puede alcanzar, aunque
-el grafo se cargue completo.
-
-### Qué va en cada contenedor
-
-**Dueño (`us_duenoX`):**
-
-| Contenedor | Contenido |
-|---|---|
-| `publico` | `nivel`, `nombre_real`, `email`. Dato = nombre de usuario. |
-| `privado` | `efectivo`, `banco`, `terminales`, `empresas`, `viajes`, `pasajeros`, `ventas`, `rendiciones`, `liquidaciones`, `cancelaciones`. |
-| `compartido_con_us_term1` | `viajes` (autorizados), `empresas` (usadas), `terminales` (solo term1), `ventas` (de term1). |
-| ... | uno por cada terminal autorizado. |
-| `soporte` | enlace directo en la raíz, si tiene soporte asignado. |
-
-**Terminal (`us_termX`):**
-
-| Contenedor | Contenido |
-|---|---|
-| `publico` | `nivel`, `nombre_real`, `email`. Dato = nombre de usuario. |
-| `privado` | `efectivo`, `banco`, `ventas` (propias), `venta_actual`. |
-| `compartido_con_dueno` | `dueno` (→ `us_duenoY/compartido_con_us_termX`), `empresas` (las que necesita para vender). |
-
-**Soporte (`us_soporteX`):**
-
-Sin cambios estructurales por ahora. Los soportes
-acceden por código (con `_verificar_permiso_dueno`),
-no por topología.
-
-**Admin (`us_admin`):**
-
-Sin cambios. Acceso total por código.
-
-### Notas de diseño
-
-- **Los contenedores son directos**, no cuelgan de un
-  contenedor intermedio `niveles`. Los niveles son la
-  estructura principal del usuario.
-- **Un contenedor por terminal**: como el dueño autoriza
-  terminales por viaje, no alcanza un único
-  `compartido_con_terminales`. Cada terminal tiene su
-  propio contenedor de compartición.
-- **Ventas y cupones**: la venta vive en
-  `us_dueno1/privado/ventas`. También hay una referencia
-  desde `us_term1/privado/ventas` (solo las ventas
-  propias). La venta tiene dos referencias entrantes;
-  la destrucción debe desenlazar de ambas.
-- **`usuarios` apunta al `publico`**: el nodo `usuarios`
-  es un índice. Cada enlace `usuarios → <nombre>` apunta
-  al contenedor `publico` del usuario. Así
-  `listar_usuarios` puede leer el dato y los datos
-  públicos sin cargar el subárbol privado.
-- **`terminales_autorizadas` de un viaje no cambia
-  internamente.** Sigue siendo un contenedor con un
-  TerminalViaje por terminal. Lo que cambia es cómo se
-  llega al viaje: desde el dueño por `privado/viajes`,
-  desde el terminal por `compartido_con_dueno/dueno/viajes`.
-
-### Plan de migración
-
-Por fases, con la aplicación funcionando entre cada una:
-
-1. **Fase B1**: crear `publico` y `privado` en cada
-   usuario. Mover los datos existentes. `usuarios`
-   apunta al `publico`. Los `compartido_con_X` todavía
-   no existen. Los terminales siguen accediendo como hoy.
-2. **Fase B2**: crear los `compartido_con_X` de cada
-   dueño (uno por terminal autorizado) y reescribir los
-   enlaces desde los terminales.
-3. **Fase B3**: eliminar los accesos viejos.
-
-Cada fase es una tanda, con migración idempotente y
-verificación en local antes de producción. Ver §8.7
-del prompt del piloto.
-
-> **Nota de versión (v82d).** El arco de cancelaciones en
-> compartidos + persistencia robusta (v81t-82d) está resumido en
-> `plan_actual.md` §8.10 y en `prompt_historial_piloto.md`. Las
-> entradas A.1, A.2, A.2b y A.3a están en `plan_actual.md` §8.5.
----
-
-## Apéndice: grafo identidad y nodo `indices` (Fase A, v84j-v84l)
+## 5. Apéndice: grafo identidad y nodo `indices`
 
 > Resumen de los cambios estructurales de la Fase A que no estaban
 > en el docblock original. El detalle completo vive en
