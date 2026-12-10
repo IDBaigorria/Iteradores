@@ -75,8 +75,8 @@ Cuando llegue el momento, `Conf::NOMBRE_APP` se derivará del subdominio.
 - `index.php`: punto de entrada. Carga framework, persistencia, módulos de
   `Aplicacion/`, crea admin si no existe, enruta POST o sirve HTML.
   Contiene bloques temporales de migración.
-- `aplicacion_POST.php`: manejador de POST. **Contiene la documentación
-  viva de la estructura de nodos en un gran bloque PHPDoc.**
+- `aplicacion_POST.php`: manejador de POST. **La estructura de nodos
+  vive en `prompts/prompt_estructura_nodos.md`.**
 - `aplicacion_GET.html`: interfaz HTML con todos los `<link>` y `<script>`
   al final. Los recursos llevan `?v=1.5piloto.XX`.
 - `aplicacion.js`: utilidades globales, autenticación, modal genérico,
@@ -85,9 +85,14 @@ Cuando llegue el momento, `Conf::NOMBRE_APP` se derivará del subdominio.
 **`prompts/`:**
 - `prompt_framework_iteradores.md`: sobre el framework.
 - `prompt_piloto.md`: este archivo.
-- `prompt_sistema_scripts.md`: sobre el sistema de scripts.
-- `prompt_continuidad_proyecto.md`: stub histórico. Ver su contenido para
-  más detalle.
+- `prompt_sistema_scripts_v2.md`: sobre el sistema de scripts.
+- `prompt_estructura_nodos.md`: estructura de nodos del piloto.
+- `prompt_seguridad.md`: seguridad por topología.
+- `migraciones.md`: secuencia de migraciones.
+- `plan_actual.md`: fuente de verdad sobre dónde estamos.
+- `prompt_historial_piloto.md`: historial de versiones del piloto.
+- `prompt_historial_iteradores.md`: historial del framework.
+- `prompt_historial_seguridad.md`: historial de seguridad.
 
 **CSS (dividido en 6 archivos):**
 - `estilos.css`: base.
@@ -900,7 +905,31 @@ Mismos cambios que `admin.js` para la pestaña Puntos de venta.
 
 Dos sub-bloques alternables: por código o por usuario+contraseña.
 
-### 6.6 URLs de impresión
+### 6.6 Sistema de "Volver" en el modal genérico
+
+A partir de v1.5piloto.32, `abrir_modal_generico()` acepta un
+tercer parámetro opcional `on_volver` (callback). Si se pasa,
+el botón "← Volver" aparece en el header del modal (a la
+izquierda del título). Al pulsarlo, se ejecuta el callback
+sin cerrar el modal; el callback es responsable de reabrir el
+modal anterior.
+
+Convenciones:
+- **X (cerrar)**: siempre cierra todo el flujo y limpia el callback.
+- **Volver**: ejecuta el callback y NO cierra el modal. Si no
+  hay callback, no se muestra el botón.
+- **Cancelar** en formularios: si hay callback, se comporta como
+  "Volver"; si no, como "X". Se implementa llamando a
+  `volver_modal_generico()` si `on_volver_modal` está seteado,
+  y a `cerrar_modal_generico()` si no.
+
+El sistema no usa pila: solo hay un nivel de callback activo.
+Alcanza para los flujos actuales (máximo 2 niveles: modal
+raíz → sub-modal). Si en el futuro se necesita más
+profundidad, se puede convertir en pila sin cambiar la API
+pública.
+
+### 6.7 URLs de impresión
 
 - `index.php?imprimir=1&tipo=pasajes&id_venta=X`.
 - `index.php?imprimir=1&tipo=cupon&id_venta=X&numero_cupon=N`.
