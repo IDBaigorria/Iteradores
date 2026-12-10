@@ -43,6 +43,9 @@ El detalle vive en los otros prompts. No duplica.
 - `migraciones.md` documenta A.1 (`migrar_a_identidad`) en nueva §6.2 "Migración a identidad"; §6 renombrada a "Migraciones especiales y reparaciones"; §7 con excepción de `nombre_solicitante`; entrada v84j en §8 (v84x).
 - Estructura de nodos extraída de `aplicacion_POST.php` a `prompts/prompt_estructura_nodos.md`. Docblock del archivo reducido de ~1500 a ~40 líneas. Sistema de "Volver" movido a `prompt_piloto.md §6.6`; notas A.1-A.3a referenciadas a `plan_actual.md §8.5`; apéndice con grafo identidad + `indices` (v84y).
 - `prompt_estructura_nodos.md` reorganizado con headers `## 1..5`: Grafos/Persistencia/Raíces, Modelo topológico (movido arriba), Nodos por tipo, Autenticación, Apéndice. 8 fixes de formato (líneas en blanco, referencias colgadas, tabla rota del Nodo Venta Persistente) (v84z).
+- Plugin v1.5plugin.9q: reorganizados `prompt_plugin_piloto.md` + `prompt_historial_plugin.md` (nuevo) + `prompts/catalogo_pruebas.md` (nuevo). Historial de §9 a archivo aparte, catálogo de pruebas (§7) a archivo aparte, §11 duplicada consolidada, numeración §1-12.
+- Plugin v1.5plugin.9s: agregada migración A.1 (`migrar_a_identidad`) a `PASOS_MIGRACION` con `requiere_solicitante: true`. Loop adaptado.
+- Plugin v1.5plugin.9t-9u: fix de numeración. `migrar_a_identidad` sale de `PASOS_MIGRACION` y corre después del drenado con re-login admin. UI con 13 pasos (12=drenado, 13=migrar). `estructura_plugin.md` y `prompt_plugin_piloto.md` sincronizados.
 - Prompt del framework dividido: historial movido a `prompts/prompt_historial_iteradores.md` (v84q/84r).
 - §11.4 del prompt del framework recortada: DDL y evolución de esquema movidos al historial (v84s).
 
